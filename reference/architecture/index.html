@@ -1,0 +1,818 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5f0">
+  <title>Architecture Playground — Transformer 구조 조립하기</title>
+  <style>
+    :root{color-scheme:light;--ink:#18231f;--muted:#6c7770;--paper:#f7f7f2;--white:#fff;--line:#e3e8df;--green:#285f47;--green-dark:#173e30;--lime:#d4ecb2;--mint:#eef6e9;--blue:#eaf0fc;--blue-ink:#3e5b92;--orange:#fff1de;--orange-ink:#a46622;--shadow:0 18px 60px rgba(31,53,41,.07);--sans:Inter,Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,BlinkMacSystemFont,sans-serif}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.55}button,a{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #91bc7b;outline-offset:3px}a{color:inherit}
+    .topbar{height:68px;background:rgba(255,255,255,.8);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 clamp(24px,4vw,64px);justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:-.04em;font-size:16px}.brand-mark{width:31px;height:31px;border-radius:9px;background:var(--green-dark);display:grid;place-items:center;color:#d9edc7}.brand-mark svg{width:19px}
+    main{max-width:1640px;margin:auto;padding:49px clamp(24px,4vw,64px) 78px}.intro{display:flex;align-items:end;justify-content:space-between;gap:28px;margin-bottom:35px}.intro h1{font-size:clamp(30px,3.3vw,47px);line-height:1.22;letter-spacing:-.065em;margin:12px 0 11px;font-weight:750}.reset{border:1px solid #dce3d9;border-radius:10px;padding:11px 15px;background:#fff;color:#526158;white-space:nowrap;font-weight:700;font-size:12px;transition:.2s}.reset:hover{border-color:#a8bfa5;color:var(--green)}.reset span{font-size:17px;vertical-align:-1px;margin-right:5px}
+    .workspace{display:grid;grid-template-columns:minmax(410px, .95fr) minmax(460px, 1.05fr);gap:24px;align-items:start}.panel{background:var(--white);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}.panel-head{padding:23px 26px;border-bottom:1px solid #edf0ea;display:flex;justify-content:space-between;align-items:center;gap:20px}.panel-head h2{font-size:16px;letter-spacing:-.04em;margin:0}.head-icon{width:37px;height:37px;border-radius:11px;background:#f0f5ed;color:#52754f;display:grid;place-items:center}.head-icon svg{width:18px;height:18px}.live{display:flex;gap:6px;align-items:center;color:#648666;font-size:10px;font-weight:800;letter-spacing:.1em}.live:before{content:"";width:7px;height:7px;border-radius:50%;background:#7daf6f;box-shadow:0 0 0 4px #edf6e9}
+    .settings{padding:4px 26px 15px}.group{padding:22px 0;border-bottom:1px solid #eff1ed}.group:last-child{border:0}.group-title{display:flex;align-items:start;gap:12px;margin-bottom:13px}.group-index{font:700 10px ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.03em;color:#99a79a;margin-top:4px}.group-title h3{margin:0;font-size:13px;letter-spacing:-.03em}.choices{display:flex;flex-wrap:wrap;gap:7px}.choice-wrap{display:inline-flex;flex-direction:column;max-width:100%}.choice{display:flex;gap:7px;align-items:center;text-align:left;border:1px solid #e3e9e1;border-radius:8px;background:#fff;color:#516057;padding:8px 10px;font-size:11.5px;font-weight:650;line-height:1.25;min-height:35px;transition:background .15s,border-color .15s,color .15s}.choice:hover:not(:disabled){border-color:#a8c4a1;color:#254b36;background:#f9fcf7}.choice[aria-pressed="true"]{background:#edf6e9;border-color:#9dc795;color:#245b3c}.choice[aria-pressed="true"]:before{content:"";width:6px;height:6px;flex:0 0 6px;background:#5b9b5e;border-radius:50%}.choice:disabled{color:#abb2ac;background:#f8f9f7;border-color:#edf0ec;cursor:not-allowed}.choice:disabled:after{content:"×";font-size:13px;color:#c0c8bf;margin-left:2px}
+    .visual-panel{position:sticky;top:20px;max-height:calc(100vh - 40px);overflow-y:auto}.canvas{padding:24px 32px 28px;background:radial-gradient(#e7ede4 .8px,transparent .8px);background-size:16px 16px}.canvas-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:21px}.canvas-title{font-size:10px;font-weight:800;letter-spacing:.13em;color:#97a59a}.diagram{max-width:470px;margin:0 auto}.flow-card{background:white;border:1px solid #e3eae0;border-radius:12px;box-shadow:0 5px 14px rgba(56,76,57,.04)}.io{display:flex;align-items:center;gap:12px;padding:12px 15px}.io-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:9px;background:#f2f5ef;font-size:15px}.io-label{font-size:10px;color:#99a49a;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.io strong{font-size:12px;display:block;letter-spacing:-.02em}.arrow{height:24px;width:1px;background:#cbd9c9;margin:auto;position:relative}.arrow:after{content:"";position:absolute;bottom:0;left:-3px;border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:5px solid #a9bca7}.stage{padding:15px;border-radius:13px}.stage.encoder{background:#f5f8ff;border:1px solid #dfe8f9}.stage.decoder{background:#f0f7ed;border:1px solid #dcecd7}.stage-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:11px;gap:8px}.stage-label{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:-.03em}.stage-label i{width:7px;height:7px;border-radius:2px;background:#7998d0}.decoder .stage-label i{background:#76a968}.stage-tag{font-size:10px;color:#849589;background:rgba(255,255,255,.75);border:1px solid rgba(210,224,209,.8);padding:3px 7px;border-radius:5px;white-space:nowrap}.block{border-radius:8px;background:white;padding:10px 12px;border:1px solid rgba(217,227,216,.85);margin-top:6px;display:flex;align-items:center;gap:10px}.block-symbol{height:25px;width:25px;border-radius:6px;display:grid;place-items:center;flex:none;font-size:12px;color:#678462;background:#eff6ec}.encoder .block-symbol{background:#eef2fb;color:#6984b6}.block-title{font-size:11px;font-weight:750;line-height:1.3}.block-desc{font-size:10px;color:#929d94;margin-top:2px;line-height:1.45}.block-badge{margin-left:auto;border-radius:5px;padding:3px 5px;background:#f3f7f0;color:#7b9279;font-size:9px;white-space:nowrap}.flow-note{display:flex;justify-content:center;text-align:center;align-items:center;gap:6px;padding:6px 0;font-size:10px;color:#839184}.flow-note:before,.flow-note:after{content:"";width:22px;height:1px;background:#d7e1d4}.stage-footer{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}.pill{border-radius:5px;padding:4px 7px;font-size:9.5px;font-weight:650;background:rgba(255,255,255,.8);color:#778a76}.decoder-only{border:1px dashed #dce4d9;border-radius:10px;padding:11px 14px;color:#99a59a;font-size:11px;text-align:center;background:rgba(255,255,255,.7)}
+    .details{background:#fff;border-top:1px solid #edf0ea;padding:22px 26px 24px}.detail-label{font-size:10px;font-weight:800;color:#879488;letter-spacing:.1em}.details h3{margin:8px 0 7px;font-size:16px;letter-spacing:-.04em}.detail-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}.detail-tags span{font-size:10px;background:#f4f6f2;color:#718074;padding:5px 8px;border-radius:6px}.source-row{margin-top:16px;padding-top:13px;border-top:1px solid #f0f2ef;display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center}.source-row>span{font-size:10px;color:#a0aaa1;font-weight:700}.source-row a{font-size:10px;color:#6f9172;text-decoration:none}.source-row a:hover{text-decoration:underline}.mobile-nav{display:none}
+    @media(max-width:1050px){.workspace{grid-template-columns:minmax(360px,1fr) minmax(390px,1fr);gap:15px}.canvas{padding:22px}.settings{padding-left:20px;padding-right:20px}.panel-head{padding-left:20px;padding-right:20px}.details{padding-left:20px;padding-right:20px}}@media(max-width:800px){.mobile-nav{position:fixed;z-index:4;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:#193e2e;padding:5px;border-radius:12px;box-shadow:0 8px 25px #1b322433}.mobile-nav a{white-space:nowrap;text-decoration:none;color:#f2f8ed;font-size:11px;font-weight:700;padding:9px 15px;border-radius:8px}.mobile-nav a:first-child{background:#e2f0d4;color:#274d33}#settings-title,#diagram-title{scroll-margin-top:18px}main{padding-top:34px}.workspace{display:flex;flex-direction:column-reverse}.workspace>.panel{width:100%}.visual-panel{position:static;max-height:none;overflow:visible}.intro{align-items:start}.canvas{padding:22px}}@media(max-width:480px){.topbar{height:58px;padding:0 18px}.brand{font-size:14px}main{padding:29px 15px 50px}.intro{display:block;margin-bottom:23px}.intro h1{font-size:30px}.reset{margin-top:17px}.panel{border-radius:14px}.canvas{padding:19px 14px}.panel-head{padding:18px}.settings{padding-left:18px;padding-right:18px}.details{padding:20px 18px}.choice{font-size:11px}}
+
+    .diagram{max-width:680px}.architecture-svg{display:block;width:100%;height:auto;overflow:visible}.architecture-svg text{font-family:var(--sans);dominant-baseline:alphabetic;pointer-events:none}.dg-section{stroke-width:1.3}.dg-section-encoder{fill:#f2f6ff;stroke:#dbe5f8}.dg-section-decoder{fill:#eef7eb;stroke:#d7e9d3}.dg-section-label{font-size:11px;font-weight:800;letter-spacing:.06em;fill:#5c786b}.dg-node,.dg-input,.dg-position,.dg-encoder-node,.dg-attention,.dg-merge,.dg-memory,.dg-ffn,.dg-expert,.dg-output{stroke-width:1.2}.dg-node,.dg-input{fill:#fff;stroke:#d8e2d7}.dg-position{fill:#fff9e9;stroke:#eadcb7}.dg-encoder-node{fill:#fff;stroke:#ccd9ef}.dg-attention{fill:#fff;stroke:#bad9bd}.dg-merge{fill:#e5f0df;stroke:#c2ddbb}.dg-memory{fill:#f2effb;stroke:#d6cdec}.dg-ffn{fill:#fff;stroke:#cedfc6}.dg-expert{fill:#eff7e8;stroke:#bcd7b2}.dg-output{fill:#f6f9f4;stroke:#ceddcc}.dg-text{font-size:11.5px;font-weight:650;fill:#33483a}.dg-tiny{font-size:9px;font-weight:700;fill:#90a095}.dg-dot{fill:#e4f0df;stroke:#a8caa1;stroke-width:1.2}.dg-dot-text{fill:#618664;font-size:13px;font-weight:800}.dg-flow,.dg-aux,.dg-loop{fill:none;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.6}.dg-flow{stroke:#83a68a}.dg-aux{stroke:#99a7c8;stroke-dasharray:4 3}.dg-loop{stroke:#4d9368;stroke-width:2;marker-end:url(#arrow-flow)}.dg-gate{fill:#dbedc8;stroke:#8fb185}.dg-outline{fill:none;stroke:transparent}.dg-headbox{fill:#fff;stroke:#d4e4d2}.dg-head-q{fill:#8ebc8a}.dg-head-kv{fill:#c1b2e2}.visual-panel .diagram-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 auto 20px;max-width:620px;color:#879588;font-size:10px}.diagram-legend span{display:flex;align-items:center;gap:5px}.diagram-legend i{display:inline-block;width:16px;height:2px;background:#83a68a}.diagram-legend span:nth-child(2) i{background:#99a7c8}.diagram-legend span:nth-child(3) i{background:#4d9368}.diagram{overflow-x:auto;overscroll-behavior-x:contain}@media(max-width:600px){.architecture-svg{min-width:570px}}
+
+    /* Keep the model canvas stable while the configuration remains content-sized. */
+    .visual-panel{height:calc(100vh - 40px);max-height:none;display:flex;flex-direction:column;overflow:hidden}.visual-panel>.panel-head{flex:none}.canvas{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}.diagram-legend{flex:none}.diagram{width:100%;height:100%;min-height:0;flex:1 1 auto;overflow:auto}.details{height:190px;min-height:190px;overflow:auto;flex:none}.architecture-svg{height:auto}@media(max-width:800px){.visual-panel{height:760px;max-height:none;overflow:hidden}.details{height:185px;min-height:185px}}
+
+    .comparison{margin-top:14px;border:1px solid #e3eae0;border-radius:10px;background:#fafcf9;overflow:hidden}.comparison summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;cursor:pointer;color:#365a40;font-size:11px;font-weight:750}.comparison summary::-webkit-details-marker{display:none}.comparison summary:before{content:'+';font-size:15px;line-height:1;color:#6e9470}.comparison[open] summary:before{content:'−'}.comparison summary span:first-child{flex:1}.comparison summary:focus-visible{outline:3px solid #91bc7b;outline-offset:-3px}.comparison-body{border-top:1px solid #e7ede4;padding:11px 11px 12px}.comparison-scroll{width:100%;max-height:470px;overflow:auto;border:1px solid #e1e9df;border-radius:7px;background:#fff;overscroll-behavior:contain}.comparison-scroll:focus-visible{outline:3px solid #91bc7b;outline-offset:2px}.comparison table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:10.5px;text-align:left}.comparison caption{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}.comparison th,.comparison td{min-width:125px;max-width:170px;padding:9px 10px;border-right:1px solid #edf1eb;border-bottom:1px solid #edf1eb;vertical-align:top;white-space:normal;line-height:1.45}.comparison thead th{position:sticky;top:0;z-index:2;background:#f4f8f2;color:#516e57;font-weight:700}.comparison th:first-child{position:sticky;left:0;z-index:1;min-width:190px;max-width:220px;background:#fcfdfb;box-shadow:2px 0 3px #233b2510}.comparison thead th:first-child{z-index:3;background:#f4f8f2}.comparison td{font-variant-numeric:tabular-nums;color:#43584a}.comparison .compare-selected{background:#eff8ec}.comparison thead .compare-baseline{box-shadow:inset 0 2px #8bb485}.comparison .compare-null{color:#a0aaa0;font-style:italic}.comparison .compare-unavailable{color:#9da89c}.baseline-tag,.unavailable-tag{display:block;color:#8aa58a;font-size:9px;font-weight:650;margin-top:3px}.unavailable-tag{color:#b09a8b}.metric-name{display:block;font-size:10.5px;color:#435a49}.comparison-sources{display:flex;flex-wrap:wrap;gap:4px 9px;margin-top:10px;font-size:10px}.comparison-sources span{color:#98a499}.comparison-sources a{color:#688d6b;text-decoration:none}.comparison-sources a:hover{text-decoration:underline}
+    .intro{margin-bottom:30px}.intro h1{margin:0}.group-title{align-items:center}.group-index{margin-top:0}.config-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:10px}.config-item{min-width:0;border:1px solid #e4ebe1;background:#f8faf6;border-radius:7px;padding:6px 8px}.config-item span,.config-item b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.config-item span{font-size:9px;color:#8a9b8b}.config-item b{font-size:10px;color:#385b40;margin-top:1px}.diagram,.comparison-scroll{scrollbar-width:thin;scrollbar-color:#a9bdab transparent}.diagram::-webkit-scrollbar,.comparison-scroll::-webkit-scrollbar{width:7px;height:7px}.diagram::-webkit-scrollbar-thumb,.comparison-scroll::-webkit-scrollbar-thumb{background:#a9bdab;border-radius:7px}.choice.auto-adjusted{animation:adjusted 1.5s ease-out}@keyframes adjusted{0%,35%{box-shadow:0 0 0 3px #b9d99f;background:#dff1d7}100%{box-shadow:0 0 0 0 transparent}}@media(prefers-reduced-motion:reduce){.choice.auto-adjusted{animation:none;outline:2px solid #b9d99f}}@media(max-width:480px){.config-grid{grid-template-columns:1fr 1fr}}
+    .comparison-notes{margin-top:10px;color:#526158;font-size:10.5px}.comparison-notes strong{color:#435a49}.comparison-note{margin:4px 0 0}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 6h6v6H5zM13 12h6v6h-6zM11 9h4v3M9 12v4h4" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></div> Architecture Playground</div>
+  </header>
+  <main>
+    <div class="intro">
+      <div><h1>Transformer 구조를<br>직접 조합해 보세요<span style="color:#82ad79">.</span></h1></div>
+      <button class="reset" type="button" id="reset"><span aria-hidden="true">↺</span> 기본 모델로 되돌리기</button>
+    </div>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="settings-title">
+        <div class="panel-head"><div><h2 id="settings-title">구성 요소 선택</h2></div><div class="head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7h16M4 17h16M8 4v6M16 14v6" stroke-linecap="round"/></svg></div></div>
+        <div class="settings" id="settings"></div>
+      </section>
+      <section class="panel visual-panel" aria-labelledby="diagram-title">
+        <div class="panel-head"><div><h2 id="diagram-title">나의 모델 구조</h2></div><div class="live">LIVE</div></div>
+        <div class="canvas"><div class="diagram-legend" aria-hidden="true"><span><i></i>데이터 흐름</span><span><i></i>상태 · 잔차 경로</span><span><i></i>반복</span></div><div class="diagram" id="diagram" role="region" tabindex="0" aria-label="모델 구조도, 좌우로 스크롤 가능" aria-live="polite"></div></div>
+        <div class="details" id="details" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+  <nav class="mobile-nav" aria-label="빠른 이동"><a href="#settings-title">구성 선택 ↓</a><a href="#diagram-title">구조 보기 ↑</a></nav>
+  <script>
+  (() => {
+    'use strict';
+    const sources = {
+      original: { name: 'Attention Is All You Need', url: 'https://arxiv.org/abs/1706.03762' },
+      deepseek: { name: 'DeepSeek V4', url: 'DeepSeek-V4-Flash.md' },
+      deepseek41: { name: 'DeepSeek V4.1', url: 'DeepSeek-V4.1-Flash.md' },
+      glm53: { name: 'GLM-5.3', url: 'GLM-5.3.md' },
+      glm54: { name: 'GLM-5.4', url: 'GLM-5.4.md' },
+      gsm: { name: 'GSM', url: 'GSM.md' },
+      inkling: { name: 'Inkling 2 Mini', url: 'Inkling-2-Mini.md' },
+      minimax: { name: 'MiniMax M1', url: 'MiniMax-M1.md' },
+      nemotron: { name: 'Nemotron VL', url: 'Nemotron-3.5-Super-VL.md' },
+      qwen: { name: 'Qwen Flash Next', url: 'Qwen3.8-Flash-Next.md' },
+      raon: { name: 'Raon-1 mini', url: 'Raon-1-mini.md' }
+    };
+    const groups = [
+      { key:'topology', title:'모델 구조', description:'입력을 처리하고 출력을 만드는 큰 흐름을 고릅니다.', options:[
+        {id:'transformer', label:'기본 Encoder–Decoder', desc:'양방향 인코더가 입력을 읽고 디코더가 이전 출력과 인코더 표현을 참조해 생성합니다.', sources:['original']},
+        {id:'ced', label:'Causal Encoder–Decoder', desc:'인과적 인코더의 표현을 디코더의 전역 KV 출처로 사용합니다. 디코더의 토큰 혼합 방식은 별도로 선택합니다.', sources:['deepseek41']},
+        {id:'gsm', label:'GSM 공유 상태', desc:'인코더가 과거를 검색해 최근 상태에 모으고, 디코더 층들이 같은 KV 상태를 읽습니다. 별도의 토큰 혼합 경로를 추가할 수도 있습니다.', sources:['gsm']},
+        {id:'decoder', label:'Decoder-only', desc:'별도 인코더 없이 하나의 인과적 백본에서 입력과 출력을 처리합니다.', sources:['deepseek','glm53','inkling']}
+      ]},
+      { key:'sequence', title:'시퀀스 상태', description:'Attention 층과 함께 사용할 순환 상태를 선택합니다.', options:[
+        {id:'none', label:'Attention만 사용', desc:'별도의 순환 상태 없이 attention으로 토큰을 혼합합니다.', sources:['original']},
+        {id:'lightning', label:'Lightning Attention', desc:'고정 크기 상태를 사용하는 Lightning 층과 attention 층을 교차 배치합니다.', sources:['minimax']},
+        {id:'gdn', label:'Gated DeltaNet', desc:'게이트로 갱신하는 순환 상태를 attention 층과 교차 배치합니다.', sources:['qwen']},
+        {id:'rda', label:'Raon Delta Attention', desc:'지우기와 쓰기 게이트를 분리한 순환 상태와 attention 층을 교차 배치합니다.', sources:['raon']},
+        {id:'mamba', label:'Mamba-2', desc:'상태 공간 층을 attention 층과 교차 배치합니다.', sources:['nemotron']}
+      ]},
+      { key:'convolution', title:'짧은 합성곱', description:'순환 상태를 쓰면 그 경로에, 그렇지 않으면 attention에 적용합니다.', options:[
+        {id:'none', label:'합성곱 없음', desc:'별도의 짧은 합성곱 경로를 두지 않습니다.', sources:['original']},
+        {id:'causal', label:'Causal Convolution', desc:'해당 경로의 Q/K/V에 이전 위치만 참조하는 짧은 합성곱을 적용합니다.', sources:['raon','inkling']}
+      ]},
+      { key:'global', title:'전역 Attention', description:'과거의 전역 정보를 어떤 방식으로 읽을지 선택합니다.', options:[
+        {id:'dense', label:'Dense', desc:'보이는 전역 KV에 softmax attention을 적용합니다.', sources:['original']},
+        {id:'sparse', label:'Sparse', desc:'인덱서가 선택한 전역 KV를 읽습니다.', sources:['glm53']},
+        {id:'interleave', label:'Dense / Sparse 교차', desc:'서로 다른 층에서 dense와 sparse attention을 교차 적용합니다.', sources:['deepseek']},
+        {id:'none', label:'전역 경로 없음', desc:'별도의 전역 attention 없이 로컬 창을 사용합니다.', sources:['inkling'], allowed:s=>!['ced','gsm'].includes(s.topology), reason:'선택한 구조는 인코더 기반 전역 KV를 사용합니다.'}
+      ]},
+      { key:'compression', title:'전역 KV 압축', description:'전역 경로의 KV 표현을 어떻게 압축할지 선택합니다.', options:[
+        {id:'none', label:'압축 없음', desc:'전역 KV를 시퀀스 방향으로 압축하지 않습니다.', sources:['original']},
+        {id:'compact', label:'압축 KV', desc:'인접한 KV를 압축합니다. Sparse 선택과 결합하면 CSA 형태가 됩니다.', sources:['deepseek'], allowed:s=>s.global!=='none', reason:'전역 Attention을 먼저 선택하세요.'},
+        {id:'heavy', label:'고압축 KV', desc:'전역 KV를 더 강하게 압축합니다. Dense 선택과 결합하면 HCA 형태가 됩니다.', sources:['deepseek'], allowed:s=>s.global!=='none', reason:'전역 Attention을 먼저 선택하세요.'},
+        {id:'alternating', label:'압축 방식 교차', desc:'층에 따라 압축과 고압축을 교차 적용합니다.', sources:['deepseek'], allowed:s=>s.global==='interleave', reason:'Dense / Sparse 교차를 먼저 선택하세요.'}
+      ]},
+      { key:'kvrep', title:'전역 KV 표현', description:'KV의 특징 차원을 표현하는 방식을 선택합니다.', options:[
+        {id:'standard', label:'기본 KV 투영', desc:'전역 key와 value를 일반적인 투영으로 만듭니다.', sources:['original'], allowed:s=>s.global!=='none', reason:'전역 Attention을 먼저 선택하세요.'},
+        {id:'mla', label:'Latent Attention', desc:'KV를 저차원 잠재 표현으로 만들고 각 attention head에서 사용합니다.', sources:['raon'], allowed:s=>s.global!=='none', reason:'전역 Attention을 먼저 선택하세요.'},
+        {id:'gated-mla', label:'Gated Latent Attention', desc:'저차원 KV를 사용하는 attention의 출력에 게이트를 적용합니다.', sources:['raon'], allowed:s=>s.global!=='none', reason:'전역 Attention을 먼저 선택하세요.'},
+        {id:'none', label:'전역 KV 없음', desc:'전역 경로를 사용하지 않습니다.', sources:[], allowed:s=>s.global==='none', reason:'전역 Attention을 사용하고 있습니다.'}
+      ]},
+      { key:'local', title:'로컬 Attention', description:'최근 위치를 읽는 별도의 경로를 선택합니다.', options:[
+        {id:'none', label:'로컬 경로 없음', desc:'별도의 로컬 창 없이 전역 경로를 사용합니다.', sources:['original'], allowed:s=>s.global!=='none'||s.sequence!=='none', reason:'전역 경로와 순환 상태가 없으면 로컬 경로가 필요합니다.'},
+        {id:'swa', label:'Sliding Window', desc:'최근 위치를 읽는 로컬 attention을 사용합니다.', sources:['deepseek','inkling']}
+      ]},
+      { key:'sharing', title:'층 간 전역 KV', description:'전역 attention의 KV를 층 사이에서 어떻게 다룰지 선택합니다.', options:[
+        {id:'separate', label:'층별 생성', desc:'각 층이 전역 KV를 별도로 만듭니다.', sources:['original'], allowed:s=>s.topology!=='gsm'&&s.global!=='none', reason:s=>s.global==='none'?'전역 KV가 없습니다.':'GSM 디코더는 공유 KV 상태를 사용합니다.'},
+        {id:'reuse', label:'층 간 공유', desc:'전역 KV를 여러 층이 재사용합니다. 실제 투영과 공유 범위는 설계에 따라 달라집니다.', sources:['deepseek41','gsm'], allowed:s=>s.global!=='none', reason:'공유할 전역 KV가 필요합니다.'},
+        {id:'none', label:'전역 KV 없음', desc:'전역 경로를 사용하지 않아 공유할 전역 KV가 없습니다.', sources:[], allowed:s=>s.global==='none', reason:'전역 Attention을 사용하고 있습니다.'}
+      ]},
+      { key:'loop', title:'디코더 반복 계산', description:'같은 디코더 블록 가중치를 다시 사용해 계산을 확장합니다.', options:[
+        {id:'none', label:'반복 없음', desc:'각 블록을 순서대로 한 번씩 적용합니다.', sources:['original']},
+        {id:'progressive', label:'순차 반복', desc:'이전 패스의 출력을 다음 패스에 전달해 같은 블록을 다시 적용합니다.', sources:['glm54']},
+        {id:'messages', label:'메시지 기반 반복', desc:'각 패스는 앞부분 출력에서 시작하며 이전 패스의 블록 표현을 메시지로 읽습니다.', sources:['inkling']}
+      ]},
+      { key:'residual', title:'디코더 잔차와 층 간 전달', description:'디코더 서브레이어와 반복 패스 사이로 정보를 전달합니다.', options:[
+        {id:'standard', label:'기본 잔차 연결', desc:'서브레이어 출력과 입력을 더하고 Layer Normalization을 적용합니다.', sources:['original']},
+        {id:'mhc', label:'mHC', desc:'여러 잔차 경로를 사용하고 경로 혼합을 제한해 신호 전달을 안정화합니다.', sources:['deepseek']},
+        {id:'raon-mhc', label:'Raon-mHC', desc:'여러 잔차 스트림을 선택하고 제한된 혼합을 적용하는 Raon의 mHC 변형입니다.', sources:['raon']},
+        {id:'gr', label:'Gated Residual', desc:'여러 잔차 경로를 읽고 쓰는 양을 게이트로 조절합니다.', sources:['qwen']},
+        {id:'attnres', label:'Block Attention Residuals', desc:'이전 깊이의 블록 표현을 학습된 attention으로 읽어 층에 전달합니다.', sources:['inkling']},
+        {id:'gated', label:'Gated Progressive Update', desc:'반복 패스마다 게이트로 잔차 업데이트의 양을 조절합니다.', sources:['glm54'], allowed:s=>s.loop!=='none', reason:'반복 계산을 먼저 선택하세요.'}
+      ]},
+      { key:'ffn', title:'디코더의 토큰별 변환', description:'디코더에서 각 토큰의 표현을 변환하는 FFN 경로입니다.', options:[
+        {id:'dense', label:'Dense FFN', desc:'모든 토큰이 같은 FFN을 통과합니다.', sources:['original']},
+        {id:'moe', label:'MoE', desc:'라우터가 각 토큰에 사용할 전문가를 선택합니다.', sources:['minimax','inkling']},
+        {id:'dense-moe', label:'앞단 Dense → MoE', desc:'앞단에서는 Dense FFN을 사용하고 이후 층에서는 MoE를 사용합니다.', sources:['raon']},
+        {id:'latent', label:'LatentMoE', desc:'작은 잠재 공간에서 전문가를 실행하고 결과를 원래 표현 공간으로 되돌립니다.', sources:['nemotron']}
+      ]},
+      { key:'activation', title:'FFN 활성화', description:'Dense FFN과 전문가 내부의 활성화 방식을 선택합니다.', options:[
+        {id:'relu', label:'ReLU', desc:'원본 Transformer의 FFN에서 사용하는 활성화입니다.', sources:['original']},
+        {id:'silu-glu', label:'SiTU-GLU', desc:'게이트와 값 분기를 곱하며, Raon 구현은 두 분기를 부드럽게 제한합니다.', sources:['raon']}
+      ]},
+      { key:'routing', title:'전문가 선택 방식', description:'MoE가 토큰을 전문가에게 보내는 방식을 정합니다.', options:[
+        {id:'none', label:'전문가 없음', desc:'Dense FFN은 전문가 라우팅이 필요하지 않습니다.', sources:[], allowed:s=>s.ffn==='dense', reason:'MoE에서는 전문가 선택 방식이 필요합니다.'},
+        {id:'learned', label:'학습된 라우터', desc:'토큰 표현으로 전문가를 선택합니다.', sources:['minimax'], allowed:s=>s.ffn!=='dense', reason:'MoE 또는 LatentMoE를 먼저 선택하세요.'},
+        {id:'hash', label:'Hash Routing', desc:'해시를 이용해 토큰을 전문가에 배정합니다.', sources:['deepseek'], allowed:s=>s.ffn!=='dense', reason:'MoE 또는 LatentMoE를 먼저 선택하세요.'}
+      ]},
+      { key:'expert', title:'공통 전문가 경로', description:'선택된 전문가와 별도로 공통 전문가를 함께 사용할 수 있습니다.', options:[
+        {id:'none', label:'사용 안 함', desc:'별도의 공통 전문가 경로를 추가하지 않습니다.', sources:[]},
+        {id:'shared', label:'Shared Expert', desc:'선택된 전문가와 함께 공통 전문가 경로를 사용합니다.', sources:['deepseek','glm53','qwen','nemotron'], allowed:s=>s.ffn!=='dense', reason:'MoE 또는 LatentMoE를 먼저 선택하세요.'}
+      ]},
+      { key:'input', title:'입력 표현', description:'입력을 모델이 읽을 수 있는 표현으로 바꿉니다.', options:[
+        {id:'text', label:'텍스트', desc:'입력 토큰의 임베딩을 모델에 전달합니다.', sources:['original']},
+        {id:'vision', label:'텍스트 + Vision Encoder', desc:'이미지나 영상의 특징을 인코딩한 뒤 언어 모델의 표현 공간으로 투영합니다.', sources:['inkling','nemotron']}
+      ]},
+      { key:'embedding', title:'추가 임베딩', description:'토큰 표현에 조회 기반 정보를 더할 수 있습니다.', options:[
+        {id:'standard', label:'기본 임베딩', desc:'입력 토큰 임베딩을 사용합니다.', sources:['original']},
+        {id:'ngram', label:'N-gram 임베딩', desc:'현재 토큰에서 끝나는 짧은 N-gram을 조회해 표현에 더합니다.', sources:['qwen']}
+      ]},
+      { key:'position', title:'위치 정보', description:'토큰의 순서 또는 상대적 위치를 표현합니다.', options:[
+        {id:'sinusoidal', label:'Sinusoidal', desc:'원본 Transformer처럼 입력 임베딩에 사인·코사인 위치 인코딩을 더합니다.', sources:['original']},
+        {id:'rope', label:'RoPE', desc:'회전을 이용해 attention의 query와 key에 위치 정보를 반영합니다.', sources:['minimax']},
+        {id:'relative', label:'상대 위치', desc:'토큰 간 상대적인 위치 정보를 attention에 반영합니다.', sources:['inkling']},
+        {id:'nope', label:'NoPE', desc:'별도의 위치 인코딩을 적용하지 않습니다.', sources:['raon']}
+      ]},
+      { key:'heads', title:'디코더 Attention 헤드', description:'디코더의 attention 경로에 적용합니다. Recurrent state는 해당 방식의 구성을 따릅니다.', options:[
+        {id:'multi', label:'Multi-Head', desc:'여러 attention head가 각각의 표현 공간에서 정보를 읽습니다.', sources:['original'], allowed:s=>s.global!=='none'||s.local!=='none'||s.topology==='transformer', reason:'Attention 경로를 먼저 선택하세요.'},
+        {id:'gqa', label:'Grouped-Query', desc:'여러 query head가 KV head를 공유하여 KV 저장량을 줄입니다.', sources:['minimax','inkling'], allowed:s=>s.global!=='none'||s.local!=='none'||s.topology==='transformer', reason:'Attention 경로를 먼저 선택하세요.'},
+        {id:'native', label:'선택한 방식의 구성', desc:'선택한 토큰 혼합 방식의 attention과 상태 구성을 따릅니다.', sources:[]}
+      ]},
+      { key:'output', title:'출력 투영', description:'언어 모델 출력과 토큰 임베딩의 가중치 관계를 선택합니다.', options:[
+        {id:'tied', label:'임베딩 가중치 공유', desc:'토큰 임베딩과 출력 투영이 가중치를 공유합니다.', sources:['original']},
+        {id:'untied', label:'독립 출력 헤드', desc:'입력 임베딩과 별도의 언어 모델 출력 투영을 사용합니다.', sources:['raon']}
+      ]}
+    ];
+    const metric = (label, base, values, note) => ({label, base, values, note});
+    const percent = new Intl.NumberFormat('ko-KR', {style:'percent', maximumFractionDigits:2}).format;
+    const number = new Intl.NumberFormat('ko-KR', {maximumFractionDigits:2}).format;
+    const mapValues = (values, format) => Object.fromEntries(Object.entries(values).map(([id, value]) => [id, format(value)]));
+    const ratio = (label, values, note) => metric(label, percent(1), mapValues(values, percent), note);
+    const throughput = (label, times) => ratio(label, mapValues(times, time => 1 / time));
+
+    // Latency examples scale one part of baseline time and keep the rest fixed.
+    const delay = (costs, baselineSharePercent) => mapValues(costs, cost => (100 - baselineSharePercent + baselineSharePercent * cost) / 100);
+    const contextTokens = 32768;
+    const sparseTopK = 2048;
+    const sparseScoreRatio = sparseTopK / contextTokens;
+    const average = (a, b) => (a + b) / 2;
+    const causalPairs = cap => cap * (cap + 1) / 2 + (contextTokens - cap) * cap;
+    const densePairs = causalPairs(contextTokens);
+    const sparsePrefillCost = causalPairs(sparseTopK) / densePairs + 0.1;
+    const globalPrefillTime = delay({sparse:sparsePrefillCost, interleave:average(1, sparsePrefillCost)}, 50);
+
+    const denseLayerShares = {lightning:1/8, gdn:12/48, rda:7/25, mamba:8/48};
+    const recurrentLayerTime = 0.1;
+    const sequencePrefillTime = mapValues(denseLayerShares, share => share + (1 - share) * recurrentLayerTime);
+    const sequenceState = mapValues(denseLayerShares, share => share + (1 - share) * 256 / contextTokens);
+
+    const kvReadSharePercent = 80;
+    const compactKV = 1 / 4;
+    const heavyKV = 1 / 128;
+    const compressedKV = {compact:compactKV, heavy:heavyKV, alternating:average(compactKV, heavyKV)};
+    const compressedDecodeTime = delay(compressedKV, kvReadSharePercent);
+    const latentKV = (512 + 64) / (40 * (192 + 128));
+    const latentDecodeTime = delay({mla:latentKV, 'gated-mla':latentKV}, kvReadSharePercent);
+    const swaWindow = 128;
+    const localPrefillTime = delay({swa:1 + causalPairs(swaWindow) / densePairs}, 50);
+    const sharedKV = 1 / 4;
+    const sharedDecodeTime = delay({reuse:sharedKV}, kvReadSharePercent);
+    const loopLayerRatio = {progressive:(80 + 28) / 80, messages:(24 + 12 * 2) / 24};
+    const groupedKV = 8 / 64;
+    const groupedDecodeTime = delay({gqa:groupedKV}, kvReadSharePercent);
+
+    const bf16Bytes = 2;
+    const kiB = 1024;
+    const miB = kiB ** 2;
+    const giB = kiB ** 3;
+    const hidden = 4096;
+    const convolutionWeights = 3 * hidden * 4;
+    const latentWidth = 1024;
+    const expertCount = 128;
+    const activeExperts = 4;
+    const denseLayerShare = 1 / 25;
+    const denseFFNWeights = 2 * hidden * 16384;
+    const expertWeights = 2 * hidden * 2048;
+    const latentExpertWeights = 2 * latentWidth * 2048;
+    const latentProjections = 2 * hidden * latentWidth;
+    const withDenseFront = moe => denseLayerShare + (1 - denseLayerShare) * moe;
+    const expertTransferBytes = 2 * activeExperts * hidden * bf16Bytes;
+    const visionBlocks = 23;
+    const visionWidth = 1024;
+    const visionBlockWeights = 4 * visionWidth ** 2 + 2 * visionWidth * 4096;
+    const imagePatches = (400 / 20) ** 2;
+    const visionMACs = visionBlocks * (imagePatches * visionBlockWeights + 2 * imagePatches ** 2 * visionWidth);
+
+    const comparisons = {
+      topology:[
+        ratio('추론 가중치 VRAM 비율', {ced:1, decoder:0.7}, '기본 모델의 가중치 중 인코더 25%, cross-attention 5%, 나머지 70%를 가정합니다. Causal Encoder–Decoder는 인코더의 마스크만 바꾸고, Decoder-only는 인코더와 cross-attention의 가중치를 덜어낸 예시입니다. GSM은 공유 상태를 만드는 모듈의 크기가 필요합니다.')
+      ],
+      sequence:[
+        ratio('긴 입력 prefill 토큰 혼합 지연 비율', sequencePrefillTime, `같은 ${number(contextTokens)}토큰 입력에서 순환층 하나의 토큰 혼합 시간을 Dense Attention 층의 ${percent(recurrentLayerTime)}로 둡니다. 참고 모델의 순환층 비중(Lightning 7/8, GDN 36/48, Raon 18/25, Mamba-2 40/48)을 적용하고, 나머지 층은 Dense Attention으로 계산합니다.`),
+        ratio('긴 문맥 추론 상태 VRAM 비율', sequenceState, '같은 문맥에서 순환층 한 개의 고정 상태 크기를 Dense Attention 층의 KV 256토큰 분량으로 둡니다. 전체 층의 KV와 순환 상태 용량을 더한 비율입니다.'),
+        throughput('토큰 혼합 병목 기준 prefill 처리량 비율', sequencePrefillTime)
+      ],
+      convolution:[
+        metric('층당 Q·K·V 합성곱 가중치 VRAM 증가', '0 KiB', {causal:`+${number(convolutionWeights * bf16Bytes / kiB)} KiB`}, 'Q·K·V 각각 4,096채널에 Raon의 커널 폭 4를 적용한 예시입니다. BF16 depthwise 합성곱의 커널 가중치와 decode 시 새 토큰에 추가되는 MAC을 계산합니다.'),
+        metric('층·토큰당 Q·K·V 합성곱 MAC 증가', '0 MAC', {causal:`+${number(convolutionWeights)} MAC`})
+      ],
+      global:[
+        ratio('전역 KV cache VRAM 비율', {sparse:1, interleave:1, none:0}, 'Dense, Sparse, 교차 방식 모두 비압축 전역 KV 전체를 보관하는 경우입니다.'),
+        ratio('전역 attention 점수 FLOPs 비율', {
+          sparse:sparseScoreRatio, interleave:average(1, sparseScoreRatio), none:0
+        }, '쿼리 하나가 볼 수 있는 전역 KV가 32,768개일 때, Sparse는 GLM-5.3의 top-k 설정인 2,048개를 선택합니다. 교차 방식은 Dense와 Sparse 층을 절반씩 사용합니다. 같은 Q/K 차원에서 attention 점수를 계산하는 FLOPs만 비교합니다.'),
+        ratio('긴 입력 prefill 지연 비율', globalPrefillTime, 'Prefill은 전체 32,768토큰의 위치별 causal 점수 계산을 합산합니다. Dense의 prefill 시간 중 전역 점수 계산을 50%, Sparse의 인덱싱 시간을 Dense 점수 계산 시간의 10%로 둡니다. 나머지 시간과 배치는 같습니다.'),
+        throughput('GPU prefill 처리량 비율', globalPrefillTime)
+      ],
+      compression:[
+        metric('전역 KV cache VRAM 비율', percent(1), {
+          compact:percent(compactKV),
+          heavy:`${percent(heavyKV)} · 압축 KV의 1/${compactKV / heavyKV}`,
+          alternating:percent(compressedKV.alternating)
+        }, 'DeepSeek V4 Flash의 4:1·128:1 압축률을 적용하고, 교차 방식은 각 압축률을 절반의 층에 적용합니다. 같은 항목 크기와 정밀도로 저장한 완성된 전역 KV 블록의 용량만 비교합니다.'),
+        ratio('긴 문맥 토큰 생성 지연 비율', compressedDecodeTime, '압축 전 decode 시간의 80%를 전역 KV 읽기로 두고, 이 시간만 읽는 바이트 수에 비례해 바뀌는 경우입니다. 압축·인덱싱 비용과 배치는 동일하게 둡니다.'),
+        throughput('GPU decode 처리량 비율', compressedDecodeTime)
+      ],
+      kvrep:[
+        ratio('전역 KV cache VRAM 비율', {mla:latentKV, 'gated-mla':latentKV, none:0}, 'Raon의 헤드 구성을 사용합니다. 토큰당 펼친 KV는 40 × (192 + 128)개, 잠재 KV는 512 + 64개의 값을 같은 정밀도로 저장합니다. 출력 게이트는 이 캐시 크기에 영향을 주지 않습니다.'),
+        ratio('긴 문맥 토큰 생성 지연 비율', latentDecodeTime, '기본 KV 투영의 decode 시간 중 전역 KV 읽기를 80%로 두고, 잠재 KV를 직접 읽는 경우입니다. 읽기 시간만 바이트 수에 비례하고 나머지 시간과 배치는 같습니다.'),
+        throughput('GPU decode 처리량 비율', latentDecodeTime)
+      ],
+      local:[
+        ratio('추론 KV cache VRAM 비율', {swa:1 + swaWindow / contextTokens}, '전역 KV 32,768개에 DeepSeek V4의 128토큰 창을 더해, 같은 크기의 로컬 KV를 별도로 저장하는 경우입니다.'),
+        ratio('Prefill 지연 비율', localPrefillTime, '기준 prefill 시간의 절반을 전역 점수 계산으로 둡니다. 추가한 로컬 경로의 점수 계산 시간은 같은 입력에서 causal 창이 보는 위치 쌍의 수에 비례하고, 나머지 시간과 배치는 같습니다.'),
+        throughput('GPU prefill 처리량 비율', localPrefillTime)
+      ],
+      sharing:[
+        ratio('공유 그룹 KV cache VRAM 비율', {reuse:sharedKV, none:0}, '같은 크기의 전역 KV를 쓰는 4개 층이 텐서 하나를 공유하는 예시입니다.'),
+        ratio('Prefill 지연 비율', delay({reuse:sharedKV}, 20), '기준 prefill 시간의 20%를 전역 KV 투영으로 계산하고, 4개 층 중 한 번만 투영하는 경우입니다.'),
+        ratio('긴 문맥 토큰 생성 지연 비율', sharedDecodeTime, '기준 decode 시간의 80%를 전역 KV의 GPU 메모리 읽기로 둡니다. 4개 층에서 읽는 텐서를 온칩에서 재사용해 GPU 메모리에서 한 번만 읽을 때의 예시입니다. 배치는 같습니다.'),
+        throughput('GPU decode 처리량 비율', sharedDecodeTime)
+      ],
+      loop:[
+        ratio('토큰 생성 지연 비율', loopLayerRatio, 'GLM-5.4는 80개 층 중 28개를 두 번, Inkling 2 Mini는 24개 층 중 12개를 세 번 실행합니다. 각각의 기준은 같은 모델을 한 번만 통과할 때입니다. 가중치 공유와 별개로 층 실행 비용은 동일하고 배치는 그대로라고 가정합니다.'),
+        throughput('GPU decode 처리량 비율', loopLayerRatio),
+        ratio('추론 상태 VRAM 비율', loopLayerRatio, '층별 상태가 같은 크기이고 각 반복에서 별도로 완전히 저장하는 경우입니다.'),
+        ratio('반복 블록 가중치 VRAM 비율', {progressive:1, messages:1}, '반복되는 블록 자체의 가중치는 모든 패스에서 같은 텐서를 사용합니다.')
+      ],
+      residual:[
+        ratio('학습 시 보관하는 잔차 상태 VRAM 비율', {
+          mhc:4, 'raon-mhc':4, gr:4, attnres:4, gated:1 + 1 / hidden
+        }, '잔차 상태 하나를 기준으로 네 스트림 또는 Inkling의 블록 표현 네 개를 저장하는 경우입니다. Gated Progressive Update는 토큰당 4,096차원 상태와 같은 정밀도의 스칼라 게이트 하나를 보관하는 예시입니다.'),
+        metric('잔차 혼합의 토큰당 가중합 MAC', '0 MAC', {
+          mhc:`${number(4 * 4 * hidden)} MAC`, 'raon-mhc':`${number(4 * 4 * hidden)} MAC`,
+          attnres:`${number(4 * hidden)} MAC`, gated:`${number(hidden)} MAC`
+        }, '4,096차원에서 두 mHC 변형은 4×4 행렬의 스트림 혼합, Block Attention Residuals는 블록 상태 4개의 가중합, Gated Progressive Update는 게이트로 후보 값을 가중해 더하는 연산을 계산합니다. 기본 잔차는 단순 덧셈입니다.'),
+        metric('스트림 혼합 행렬의 계수 수', '0개', {mhc:'16개', 'raon-mhc':'16개'}, '네 스트림을 잇는 4×4 혼합 행렬에서 사용하는 계수의 개수입니다.')
+      ],
+      ffn:[
+        ratio('FFN 가중치 VRAM 비율', {
+          moe:expertCount * expertWeights / denseFFNWeights,
+          'dense-moe':withDenseFront(expertCount * expertWeights / denseFFNWeights),
+          latent:(expertCount * latentExpertWeights + latentProjections) / denseFFNWeights
+        }, '같은 4,096차원 백본에 Dense 중간 폭 16,384, 전문가 중간 폭 2,048, 전문가 128개 중 4개 활성화를 가정합니다. 앞단 Dense는 25개 층 중 한 층이며 LatentMoE는 1,024차원으로 줄였다가 복원합니다. FFN마다 투영 두 개의 가중치를 같은 정밀도로 저장합니다.'),
+        ratio('토큰당 FFN 투영 MAC 비율', {
+          moe:activeExperts * expertWeights / denseFFNWeights,
+          'dense-moe':withDenseFront(activeExperts * expertWeights / denseFFNWeights),
+          latent:(activeExperts * latentExpertWeights + latentProjections) / denseFFNWeights
+        }, '선택된 전문가와 LatentMoE의 공통 입출력 투영에 쓰이는 곱셈·누산을 합산합니다.'),
+        metric('토큰·층당 GPU 간 전송량', '0 KiB', {
+          moe:`${number(expertTransferBytes / kiB)} KiB`,
+          'dense-moe':`${number(expertTransferBytes * (1 - denseLayerShare) / kiB)} KiB`,
+          latent:`${number(expertTransferBytes * latentWidth / hidden / kiB)} KiB`
+        }, '활성 전문가 4개가 모두 원격이고 BF16 벡터를 왕복 전송하는 경우입니다. 앞단 Dense는 전체 층에 대한 평균입니다.')
+      ],
+      activation:[
+        ratio('FFN 투영 가중치 VRAM 비율', {'silu-glu':1.5}, '입출력 폭과 중간 폭을 고정하고, ReLU의 투영 두 개에 게이트 투영 한 개를 추가합니다. 처리량은 GPU 시간이 투영 연산에 비례하고 배치가 같은 경우입니다.'),
+        throughput('투영 병목 기준 GPU FFN 처리량 비율', {'silu-glu':1.5})
+      ],
+      routing:[
+        metric('라우터 가중치·테이블 VRAM 증가', '0 MiB', {
+          learned:`+${number(hidden * 256 * bf16Bytes / miB)} MiB`,
+          hash:`+${number(131072 * 6 * 2 / miB)} MiB`
+        }, '학습 라우터는 4,096차원에서 전문가 256개의 점수를 BF16 가중치로 투영합니다. Hash Routing은 토큰 ID 131,072개마다 전문가 ID 6개를 16비트로 미리 저장한 테이블 조회 방식입니다.'),
+        metric('토큰당 전문가 점수 투영 MAC', '0 MAC', {learned:`${number(hidden * 256)} MAC`, hash:'0 MAC'}, '학습 라우터의 점수 투영만 세며, Hash Routing은 토큰 ID로 전문가 목록을 조회합니다.')
+      ],
+      expert:[
+        ratio('전문가 가중치 VRAM 비율', {shared:257 / 256}, 'DeepSeek V4 Flash처럼 routed expert 256개에 크기가 같은 Shared Expert 하나를 둔 경우입니다.'),
+        ratio('토큰당 전문가 연산량 비율', {shared:7 / 6}, '기준에서는 토큰당 routed expert 6개를 실행하고 Shared Expert를 추가하면 7개를 실행합니다.')
+      ],
+      input:[
+        metric('Vision Transformer 블록 가중치 VRAM 증가', '0 MiB', {vision:`+${number(visionBlocks * visionBlockWeights * bf16Bytes / miB)} MiB`}, 'Inkling의 ViT 깊이 23개와 폭 1,024를 적용하고, 블록의 FFN 중간 폭을 4,096으로 가정합니다. 블록당 attention 투영 4개와 FFN 투영 2개의 BF16 행렬을 계산합니다.'),
+        metric('이미지당 Vision Transformer 블록 MAC 증가', '0 GMAC', {vision:`+${number(visionMACs / 1e9)} GMAC`}, '400×400 이미지 한 장을 20×20 패치 400개로 나눈 예시입니다. 23개 블록의 투영과 양방향 attention의 QK·AV 곱셈을 합산합니다.')
+      ],
+      embedding:[
+        metric('N-gram 테이블 VRAM 증가', '0 GiB', {ngram:`+${number(51e9 * bf16Bytes / giB)} GiB`}, 'Qwen의 510억 원소 테이블을 GPU에 전부 BF16으로 올린 경우입니다.'),
+        metric('토큰당 N-gram 조회 수 증가', '0회', {ngram:'+2회'}, 'bigram과 trigram을 토큰당 각각 한 번 조회하는 예시입니다.')
+      ],
+      position:[
+        ratio('명시적 입력 위치 덧셈 FLOPs 비율', {rope:0, relative:0, nope:0}, '입력 임베딩에 Sinusoidal 값을 더하는 연산만 셉니다.')
+      ],
+      heads:[
+        ratio('KV cache VRAM 비율', {gqa:groupedKV}, 'MiniMax-M1의 64개 query head와 8개 KV head를 사용합니다. 기준은 64개의 KV head이며 head 차원·문맥·정밀도는 같습니다.'),
+        ratio('긴 문맥 토큰 생성 지연 비율', groupedDecodeTime, '기준 decode 시간의 80%를 KV 읽기로 둡니다. 그룹 내 KV를 중복해서 읽지 않을 때 읽기 시간만 바이트 수에 비례하며, 나머지 시간과 배치는 같습니다.'),
+        throughput('GPU decode 처리량 비율', groupedDecodeTime)
+      ],
+      output:[
+        metric('출력 가중치 VRAM 증가', '0 GiB', {untied:`+${number(259840 * 2560 * bf16Bytes / giB)} GiB`}, 'Raon의 어휘 259,840개와 임베딩 폭 2,560을 적용합니다. 독립 출력 헤드는 BF16 행렬 하나를 추가 저장합니다.'),
+        ratio('출력 투영 FLOPs 비율', {untied:1}, '임베딩 가중치 공유 여부와 관계없이 같은 크기의 출력 행렬을 한 번 곱합니다.')
+      ]
+    };
+
+    const defaults = {topology:'transformer',sequence:'none',convolution:'none',global:'dense',compression:'none',kvrep:'standard',local:'none',sharing:'separate',loop:'none',residual:'standard',ffn:'dense',activation:'relu',routing:'none',expert:'none',input:'text',embedding:'standard',position:'sinusoidal',heads:'multi',output:'tied'};
+    let state = structuredClone(defaults);
+    const openComparisons = new Set(['topology']);
+    const comparisonScroll = new Map();
+    let lastVisualTarget = 'v-topology';
+    const $ = selector => document.querySelector(selector);
+    const group = key => groups.find(g => g.key === key);
+    const option = (key, id = state[key]) => group(key).options.find(o => o.id === id);
+    const allowed = (o, s = state) => !o.allowed || o.allowed(s);
+    const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function reconcile() {
+      const changed = [];
+      for (const g of groups) {
+        if (g.multi) {
+          const kept = state[g.key].filter(id => allowed(option(g.key, id)));
+          if (kept.length !== state[g.key].length) changed.push(g.key);
+          state[g.key] = kept;
+        } else if (!allowed(option(g.key))) {
+          const fallback = g.options.find(o => o.id === defaults[g.key] && allowed(o)) || g.options.find(o => allowed(o));
+          state[g.key] = fallback.id;
+          changed.push(g.key);
+        }
+      }
+      return changed;
+    }
+    function renderComparison(g) {
+      const rows = (comparisons[g.key] || []).filter(row => g.options.filter((o,i) => {
+        const value = i===0 ? row.base : row.values?.[o.id];
+        return value !== undefined && value !== null;
+      }).length >= 2);
+      const refs = [...new Set(g.options.flatMap(o => o.sources))];
+      const extra = (g.key === 'heads' ? '<a href="https://arxiv.org/abs/2305.13245" target="_blank" rel="noopener noreferrer">GQA 논문 ↗</a>' : '')
+        + (g.key === 'sequence' ? '<a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16/blob/533d66230b6e75518bf32d2d7a7b95a24c3dd517/config.json#L283" target="_blank" rel="noopener noreferrer">Nemotron 층 구성 ↗</a>' : '')
+        + (['ffn','kvrep'].includes(g.key) ? '<a href="https://arxiv.org/abs/2507.15465" target="_blank" rel="noopener noreferrer">MLA·MoE 추론 병목 연구 ↗</a>' : '')
+        + (g.key==='ffn' ? '<a href="https://research.nvidia.com/labs/nemotron/LatentMoE/" target="_blank" rel="noopener noreferrer">NVIDIA LatentMoE ↗</a>' : '')
+        + (g.key==='residual' ? '<a href="https://huggingface.co/KRAFTON/Raon-1-mini" target="_blank" rel="noopener noreferrer">KRAFTON 모델 카드 ↗</a>' : '');
+      const headings = g.options.map((o,i) => `<th scope="col" class="${i===0?'compare-baseline ':''}${state[g.key]===o.id?'compare-selected ':''}${allowed(o)?'':'compare-unavailable'}">${escapeHTML(o.label)}${i===0?'<span class="baseline-tag">기본 기준</span>':''}${allowed(o)?'':'<span class="unavailable-tag">현재 선택 불가</span>'}</th>`).join('');
+      const body = rows.map((row, index) => {
+        const cells = g.options.map((o,i) => {
+          const value = i===0 ? row.base : row.values?.[o.id];
+          const unknown = value===undefined || value===null;
+          return `<td class="${state[g.key]===o.id?'compare-selected ':''}${unknown?'compare-null':''}">${unknown?'비교값 없음':escapeHTML(value)}</td>`;
+        }).join('');
+        const description = row.note ? ` aria-describedby="comparison-note-${g.key}-${index}"` : '';
+        return `<tr><th scope="row"${description}><span class="metric-name">${escapeHTML(row.label)}</span></th>${cells}</tr>`;
+      }).join('');
+      const notes = rows.map((row, index) => row.note ? `<p class="comparison-note" id="comparison-note-${g.key}-${index}">${escapeHTML(row.note)}</p>` : '').join('');
+      return `<details class="comparison" data-comparison="${g.key}" ${openComparisons.has(g.key)?'open':''}><summary><span>선택지별 성능 비교</span></summary><div class="comparison-body"><div class="comparison-scroll" data-comparison-scroll="${g.key}" tabindex="0" role="region" aria-label="${escapeHTML(g.title)}의 선택지 비교표"><table><caption>${escapeHTML(g.title)}: 선택지별 같은 지표 비교</caption><thead><tr><th scope="col">지표</th>${headings}</tr></thead><tbody>${body}</tbody></table></div>${notes?`<div class="comparison-notes"><strong>계산 조건</strong>${notes}</div>`:''}<div class="comparison-sources"><span>관련 참고 문서</span>${refs.map(id=>`<a href="${escapeHTML(sources[id].url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(sources[id].name)} ↗</a>`).join('')}${extra}</div></div></details>`;
+    }
+    function renderSettings() {
+      $('#settings').innerHTML = groups.map((g, i) => {
+        const choices = g.options.map(o => {
+          const selected = state[g.key] === o.id;
+          const enabled = allowed(o);
+          return `<div class="choice-wrap"><button type="button" class="choice" data-group="${g.key}" data-id="${o.id}" aria-pressed="${selected}" ${enabled?'':'disabled'}>${escapeHTML(o.label)}</button></div>`;
+        }).join('');
+        return `<section class="group" aria-labelledby="group-${g.key}"><div class="group-title"><span class="group-index">${String(i+1).padStart(2,'0')}</span><div><h3 id="group-${g.key}">${g.title}</h3></div></div><div class="choices" role="group" aria-labelledby="group-${g.key}">${choices}</div>${renderComparison(g)}</section>`;
+      }).join('');
+      document.querySelectorAll('.comparison-scroll').forEach(el => { el.scrollLeft = comparisonScroll.get(el.dataset.comparisonScroll) || 0; });
+    }
+    // The diagram is schematic: repeated nodes indicate paths, not model sizes.
+    function renderDiagram() {
+      const t = state.topology;
+      const usesAttentionPosition = state.position==='rope' || state.position==='relative';
+      const bg = [], wires = [], shapes = [], labels = [];
+      const esc = escapeHTML;
+      const rect = (x,y,w,h,kind='node',extra='') => shapes.push(`<rect class="dg-${kind}" x="${x}" y="${y}" width="${w}" height="${h}" rx="7" ${extra}/>`);
+      const label = (x,y,text,kind='text',anchor='middle') => labels.push(`<text class="dg-${kind}" x="${x}" y="${y}" text-anchor="${anchor}">${esc(text)}</text>`);
+      const node = (x,y,w,h,text,kind='node',id='') => {
+        rect(x,y,w,h,kind,id ? `id="${id}"` : '');
+        const lines = Array.isArray(text) ? text : [text];
+        const start = y + h/2 - (lines.length-1)*6 + 4;
+        lines.forEach((line,i)=>label(x+w/2,start+i*12,line,'text'));
+      };
+      const edge = (points,kind='flow',arrow=true) => wires.push(`<path class="dg-${kind}" d="${points}"${arrow ? ` marker-end="url(#arrow-${kind === 'aux' ? 'aux' : 'flow'})"` : ''}/>`);
+      const line = (x1,y1,x2,y2,kind='flow',arrow=true) => edge(`M ${x1} ${y1} L ${x2} ${y2}`,kind,arrow);
+      const dot = (x,y,text='+') => { shapes.push(`<circle class="dg-dot" cx="${x}" cy="${y}" r="9"/>`); label(x,y+4,text,'dot-text'); };
+      const section = (x,y,w,h,title,kind,id) => {
+        bg.push(`<rect class="dg-section dg-section-${kind}" x="${x}" y="${y}" width="${w}" height="${h}" rx="13" ${id ? `id="${id}"` : ''}/>`);
+        label(x+14,y+21,title,'section-label','start');
+      };
+      const lineDown = (x,y1,y2) => line(x,y1,x,y2);
+      const split = (x,y,targets,endY) => targets.forEach(tx => edge(`M ${x} ${y} L ${x} ${y+10} L ${tx} ${y+10} L ${tx} ${endY}`));
+      const merge = (xs,y,x,endY) => xs.forEach(sx=>edge(`M ${sx} ${y} L ${sx} ${endY-12} L ${x} ${endY-12} L ${x} ${endY}`));
+      const width = 680, encX=18, encW=255, decX=320, decW=305, dc=decX+decW/2;
+      const inputY=24, encoderY=212, isSeq=t==='transformer', hasEncoder=t!=='decoder';
+      const groupId = (id,content) => `<g id="${id}">${content}</g>`;
+
+      // Input streams are drawn separately before they are fused.
+      const inputColumns = [{top:'입력 토큰',bottom:'토큰 임베딩'}];
+      if (state.input==='vision') inputColumns.push({top:'이미지 / 영상',bottom:'Vision Encoder → 투영'});
+      if (state.embedding==='ngram') inputColumns.push({top:'N-gram',bottom:'임베딩 조회'});
+      const inX=encX+10, inW=encW-20, gap=7, colW=(inW-gap*(inputColumns.length-1))/inputColumns.length;
+      const inputCenters=[];
+      inputColumns.forEach((item,i)=>{
+        const x=inX+i*(colW+gap), center=x+colW/2;
+        inputCenters.push(center);
+        node(x,inputY,colW,30,item.top,'input');
+        node(x,inputY+45,colW,32,item.bottom,'input');
+        lineDown(center,inputY+30,inputY+45);
+      });
+      if(inputColumns.length>1){
+        merge(inputCenters,inputY+77,encX+encW/2,inputY+105);
+        dot(encX+encW/2,inputY+114);
+        lineDown(encX+encW/2,inputY+123,inputY+132);
+      } else lineDown(encX+encW/2,inputY+77,inputY+132);
+      const inPosY=inputY+132;
+      node(inX,inPosY,inW,30,state.position==='sinusoidal'?'임베딩 + 위치 정보':'임베딩 결합','position','v-position');
+      shapes.push(groupId('v-input',`<rect x="${encX}" y="${inputY-3}" width="${encW}" height="${175}" fill="transparent" pointer-events="none"/>`));
+
+      if(isSeq){
+        node(decX+35,inputY,decW-70,30,'이전 출력 토큰','input');
+        node(decX+35,inputY+45,decW-70,32,'토큰 임베딩','input');
+        lineDown(dc,inputY+30,inputY+45);
+        node(decX+35,inPosY,decW-70,30,state.position==='sinusoidal'?'임베딩 + 위치 정보':'디코더 입력 표현','position');
+        lineDown(dc,inputY+77,inPosY);
+      }
+
+      // Encoder keeps its own residual paths; GSM adds a retrieval branch.
+      let encOutY=0;
+      if(hasEncoder){
+        const encH=t==='gsm'?320:260;
+        section(encX,encoderY,encW,encH,t==='transformer'?'ENCODER · 양방향':'ENCODER · 인과적','encoder','v-topology');
+        const cx=encX+encW/2, innerX=encX+44, innerW=encW-65;
+        lineDown(cx,inPosY+30,encoderY+44);
+        node(innerX,encoderY+44,innerW,34,t==='transformer'?'Self-Attention':'Causal Self-Attention','encoder-node');
+        if(usesAttentionPosition){
+          const positionName=state.position==='rope'?'RoPE → Q/K':'상대 위치 → Q/K';
+          node(encX+150,encoderY+21,93,19,positionName,'position');
+          edge(`M ${encX+197} ${encoderY+40} L ${encX+197} ${encoderY+44}`,'aux');
+        }
+        node(innerX,encoderY+100,innerW,30,'Add & Norm','merge');
+        node(innerX,encoderY+151,innerW,34,'Dense FFN','encoder-node');
+        node(innerX,encoderY+207,innerW,30,'Add & Norm','merge');
+        lineDown(cx,encoderY+78,encoderY+100); lineDown(cx,encoderY+130,encoderY+151); lineDown(cx,encoderY+185,encoderY+207);
+        edge(`M ${cx} ${encoderY+35} L ${encX+20} ${encoderY+35} L ${encX+20} ${encoderY+115} L ${innerX} ${encoderY+115}`,'aux');
+        edge(`M ${cx} ${encoderY+140} L ${encX+20} ${encoderY+140} L ${encX+20} ${encoderY+222} L ${innerX} ${encoderY+222}`,'aux');
+        if(t==='gsm'){
+          node(innerX,encoderY+262,innerW,34,'과거 검색 · 정보 집계','memory');
+          lineDown(cx,encoderY+237,encoderY+262);
+          edge(`M ${encX+20} ${encoderY+61} L ${encX+10} ${encoderY+61} L ${encX+10} ${encoderY+279} L ${innerX} ${encoderY+279}`,'aux');
+        }
+        encOutY=encoderY+encH;
+      }
+      const decY=isSeq?encoderY:(hasEncoder?encOutY+55:encoderY);
+      if(isSeq) lineDown(dc,inPosY+30,decY+44);
+      else {
+        const sourceY=hasEncoder?encOutY:inPosY+30;
+        const cx=encX+encW/2;
+        edge(`M ${cx} ${sourceY} L ${cx} ${decY-20} L ${dc} ${decY-20} L ${dc} ${decY+44}`);
+      }
+
+      const mx=decX+43, mw=decW-64, mc=mx+mw/2;
+      let y=decY+44;
+      const residual=state.residual;
+      // Save the source of the current sublayer so its bypass can be drawn later.
+      function residualBypass(startY,endY){
+        const rail=decX+18;
+        if(residual==='attnres'){
+          edge(`M ${mc} ${startY} L ${rail} ${startY} L ${rail} ${endY-16} L ${mx} ${endY-16}`,'aux');
+          node(decX+4,endY-36,31,31,['블록','상태'],'memory');
+        } else {
+          edge(`M ${mc} ${startY} L ${rail} ${startY} L ${rail} ${endY} L ${mx} ${endY}`,'aux');
+          if(['mhc','raon-mhc','gr'].includes(residual)) edge(`M ${mc-4} ${startY-4} L ${rail-6} ${startY-4} L ${rail-6} ${endY+6} L ${mx} ${endY+6}`,'aux');
+          if(residual==='raon-mhc'){
+            node(decX+3,startY+10,30,24,'선택','memory');
+            edge(`M ${decX+33} ${startY+22} L ${mx} ${startY+22}`,'aux');
+          }
+          if(['gr','gated'].includes(residual)){
+            shapes.push(`<path class="dg-gate" d="M ${rail} ${endY-17} l 7 7 l -7 7 l -7 -7 Z"/>`);
+          }
+        }
+      }
+      let residualAnchorSet=false;
+      function residualMerge(startY,atY){
+        const names={standard:'Add & Norm',mhc:'mHC 잔차 혼합','raon-mhc':'Raon-mHC 잔차 혼합',gr:'Gated Residual',attnres:'Block Attention Residual',gated:'Gated Update'};
+        residualBypass(startY,atY+15);
+        node(mx,atY,mw,30,names[residual],'merge',residualAnchorSet?'':'v-residual');
+        residualAnchorSet=true;
+        lineDown(mc,atY-18,atY);
+        return atY+30;
+      }
+      function headMap(x,y,w){
+        shapes.push(`<g id="v-heads"><rect class="dg-headbox" x="${x}" y="${y}" width="${w}" height="69" rx="7"/></g>`);
+        label(x+10,y+15,'HEADS · 설정','tiny','start');
+        if(state.heads==='native'){
+          label(x+w/2,y+42,'—','tiny');
+        } else {
+          const qs=[x+72,x+112,x+152], ky=y+54, qy=y+28;
+          const kvs=state.heads==='gqa'?[x+92,x+152]:[x+72,x+112,x+152];
+          qs.forEach((qx,i)=>{
+            const target=state.heads==='gqa'?(i<2?kvs[0]:kvs[1]):kvs[i];
+            line(qx,qy+5,target,ky-7,'aux',false);
+            shapes.push(`<circle class="dg-head-q" cx="${qx}" cy="${qy}" r="5"/>`);
+          });
+          kvs.forEach(k=>shapes.push(`<rect class="dg-head-kv" x="${k-8}" y="${ky-5}" width="16" height="10" rx="3"/>`));
+          label(x+12,y+32,'Q','tiny','start'); label(x+12,y+58,'KV','tiny','start');
+          label(x+w-7,y+15,state.heads==='gqa'?'공유':'개별','tiny','end');
+        }
+      }
+      let globalInputPoint = null;
+      function mixGraph(startY){
+        const x=mx, w=mw, c=mc, rail=x-8;
+        const hasGlobal=state.global!=='none', hasLocal=state.local==='swa';
+        shapes.push(`<rect class="dg-outline" id="v-mix" x="${x-7}" y="${startY}" width="${w+14}" height="10" rx="5"/>`);
+        label(x,startY-7,'TOKEN MIXING','tiny','start');
+        const convOffset=state.convolution==='causal'?39:0;
+        const recurrentY=startY+12+convOffset, inputRow=startY+108+convOffset, compressionY=startY+152+convOffset, selectionY=startY+195+convOffset, attnY=startY+245+convOffset;
+        const afterInput=state.convolution==='causal'?startY+39:startY;
+        if(state.convolution==='causal'){
+          node(x,startY+5,w,26,state.sequence==='none'?'Attention · Causal Conv':'순환 경로 · Causal Conv','position');
+          lineDown(c,startY,startY+5);
+        }
+        if(state.sequence!=='none'){
+          const name={lightning:'Lightning Attention',gdn:'Gated DeltaNet',rda:'Raon Delta Attention',mamba:'Mamba-2'}[state.sequence];
+          node(x,recurrentY,w-78,30,name,'attention');
+          node(x+w-70,recurrentY,70,30,'순환 상태','memory');
+          edge(`M ${c} ${afterInput} L ${x+(w-78)/2} ${afterInput+7} L ${x+(w-78)/2} ${recurrentY}`);
+          edge(`M ${x+w-78} ${recurrentY+10} L ${x+w-70} ${recurrentY+10}`,'aux');
+          edge(`M ${x+w-70} ${recurrentY+22} L ${x+w-78} ${recurrentY+22}`,'aux');
+          if(state.sequence==='rda'){
+            node(x,recurrentY+39,(w-84)/2,25,'지우기 게이트','position');
+            node(x+(w-84)/2+6,recurrentY+39,(w-84)/2,25,'쓰기 게이트','position');
+            edge(`M ${x+(w-84)/4} ${recurrentY+39} L ${x+w-34} ${recurrentY+30}`,'aux');
+            edge(`M ${x+(w-84)*3/4+6} ${recurrentY+39} L ${x+w-40} ${recurrentY+30}`,'aux');
+          }
+          label(x+w-6,recurrentY+80,'⇄','tiny','end');
+          edge(`M ${x+(w-78)/2} ${recurrentY+30} L ${x+(w-78)/2} ${inputRow-12} L ${c} ${inputRow-12}`);
+        } else lineDown(c,afterInput,inputRow-12);
+        if(!hasGlobal && !hasLocal){
+          // A recurrent-only backbone has no attention or KV branch to draw.
+          return inputRow-12;
+        }
+
+        // Query, global KV and local KV are independent inputs to attention.
+        const columns=[{id:'query',text:state.kvrep==='mla'||state.kvrep==='gated-mla'?'Q 잠재 투영':'Query'}];
+        if(hasGlobal) columns.push({id:'global',text:state.kvrep==='standard'?(t==='gsm'?'공유 KV':t==='ced'?'인코더 KV':'전역 KV'):'잠재 KV 투영'});
+        if(hasLocal) columns.push({id:'local',text:'최근 KV'});
+        const gap=6, colW=(w-gap*(columns.length-1))/columns.length;
+        const centers={};
+        columns.forEach((col,i)=>{
+          const bx=x+i*(colW+gap);
+          centers[col.id]=bx+colW/2;
+          node(bx,inputRow,colW,30,col.text,col.id==='query'?'attention':'memory',col.id==='global'?'v-global-kv':'');
+          if(col.id==='global') globalInputPoint={x:bx,y:inputRow+15};
+        });
+        split(c,inputRow-12,Object.values(centers),inputRow);
+        if(hasGlobal){
+          let lastY=inputRow+30;
+          if(state.compression!=='none'){
+            const names={compact:'KV 압축',heavy:'KV 고압축',alternating:'압축 / 고압축 교차'};
+            node(centers.global-colW/2,compressionY,colW,30,names[state.compression],'memory');
+            lineDown(centers.global,lastY,compressionY); lastY=compressionY+30;
+          }
+          if(['sparse','interleave'].includes(state.global)){
+            const title=state.global==='interleave'?'Dense / Top-K':'인덱서 · Top-K';
+            node(centers.global-colW/2,selectionY,colW,30,title,'attention');
+            lineDown(centers.global,lastY,selectionY); lastY=selectionY+30;
+          }
+          if(state.sharing==='reuse'){
+            edge(`M ${centers.global+colW/2-4} ${inputRow+16} L ${centers.global+colW/2+6} ${inputRow+16} L ${centers.global+colW/2+6} ${compressionY-8} L ${centers.global+colW/2-4} ${compressionY-8}`,'aux');
+            label(centers.global+colW/2,compressionY-12,'층 간 공유','tiny','end');
+          }
+          const aw=hasLocal?(w-8)/2:w;
+          node(x,attnY,aw,30,state.global==='dense'?'Dense Attention':state.global==='sparse'?'Sparse Attention':'Dense / Sparse 교차','attention');
+          const ac=x+aw/2;
+          edge(`M ${centers.global} ${lastY} L ${centers.global} ${attnY-10} L ${ac} ${attnY-10} L ${ac} ${attnY}`);
+          edge(`M ${centers.query} ${inputRow+30} L ${centers.query} ${attnY-20} L ${ac} ${attnY-20} L ${ac} ${attnY}`,'aux');
+        }
+        if(hasLocal){
+          const aw=hasGlobal?(w-8)/2:w, ax=hasGlobal?x+aw+8:x, ac=ax+aw/2;
+          node(ax,attnY,aw,30,'Local Attention','attention');
+          edge(`M ${centers.local} ${inputRow+30} L ${centers.local} ${attnY-10} L ${ac} ${attnY-10} L ${ac} ${attnY}`);
+          edge(`M ${centers.query} ${inputRow+30} L ${centers.query} ${attnY-20} L ${ac} ${attnY-20} L ${ac} ${attnY}`,'aux');
+        }
+        let attentionBottom=attnY+30;
+        if(hasGlobal && state.kvrep==='gated-mla'){
+          const aw=hasLocal?(w-8)/2:w;
+          const gateX=x+aw/2;
+          node(x,attentionBottom+7,aw,23,'출력 게이트','position');
+          lineDown(gateX,attentionBottom,attentionBottom+7);
+          if(hasLocal) lineDown(x+aw+8+aw/2,attentionBottom,attentionBottom+30);
+          attentionBottom+=30;
+        }
+        if(hasGlobal && hasLocal){
+          const aw=(w-8)/2;
+          merge([x+aw/2,x+aw+8+aw/2],attentionBottom,c,attentionBottom+18);
+          dot(c,attentionBottom+27);
+        } else lineDown(c,attentionBottom,attentionBottom+27);
+        const resultY=attentionBottom+36, sideX=x+18, sideW=w-18;
+        headMap(sideX,resultY+12,sideW);
+        edge(`M ${c} ${resultY} L ${c} ${resultY+12}`,'aux');
+        if(usesAttentionPosition){
+          const pos=state.position==='rope'?'RoPE':'상대 위치';
+          node(sideX+4,resultY+91,sideW-8,24,pos+' → Q / K','position');
+          edge(`M ${sideX+4} ${resultY+103} L ${rail} ${resultY+103} L ${rail} ${inputRow+15} L ${x} ${inputRow+15}`,'aux');
+        }
+        const end=resultY+125;
+        edge(`M ${c} ${resultY} L ${rail-4} ${resultY} L ${rail-4} ${end} L ${c} ${end}`);
+        return end;
+      }
+      const mixEntry=y;
+      let mixEnd=mixGraph(y);
+      let resY=mixEnd+18;
+      y=residualMerge(mixEntry,resY);
+
+      // Encoder-derived context is an independent input to attention.
+      let contextY=null;
+      if(isSeq){
+        y+=22; contextY=y;
+        node(mx,y,mw,34,'Encoder–Decoder Attention','attention');
+        lineDown(mc,y-22,y);
+        const start=y-22; y+=50; y=residualMerge(start,y);
+      } else if((t==='ced'||t==='gsm') && globalInputPoint) contextY=globalInputPoint.y;
+
+      const ffnEntry=y+24;
+      lineDown(mc,y,ffnEntry);
+      label(mx,ffnEntry-7,'FEED-FORWARD','tiny','start');
+      let ffY=ffnEntry;
+      function denseGraph(at, labelText){
+        if(state.activation==='relu'){
+          node(mx,at,mw,36,labelText+' · ReLU','ffn','v-ffn');
+          return at+36;
+        }
+        node(mx,at,mw,30,labelText+' · SiTU-GLU','ffn','v-ffn');
+        const partW=(mw-8)/2, left=mx+partW/2, right=mx+partW+8+partW/2;
+        const branchY=at+45;
+        node(mx,branchY,partW,27,'SiTU 게이트','position');
+        node(mx+partW+8,branchY,partW,27,'값 투영','ffn');
+        split(mc,at+30,[left,right],branchY);
+        merge([left,right],branchY+27,mc,branchY+40);
+        dot(mc,branchY+49,'×');
+        return branchY+58;
+      }
+      if(state.ffn==='dense'){
+        ffY=denseGraph(ffY,'Dense FFN');
+      } else {
+        if(state.ffn==='dense-moe'){
+          ffY=denseGraph(ffY,'앞단 Dense');
+          lineDown(mc,ffY,ffY+13); ffY+=13;
+        }
+        if(state.ffn==='latent'){
+          node(mx,ffY,mw,30,'잠재 공간으로 투영','ffn','v-ffn');
+          lineDown(mc,ffY+30,ffY+43); ffY+=43;
+        }
+        node(mx,ffY,mw,30,state.routing==='hash'?'Hash Router · Dispatch':'학습된 Router · Dispatch','ffn',state.ffn==='moe'?'v-ffn':'');
+        if(state.routing==='hash'){
+          node(decX-75,ffY,62,30,'토큰 ID','input');
+          edge(`M ${decX-13} ${ffY+15} L ${mx} ${ffY+15}`,'aux');
+        }
+        let routerBottom=ffY+30; ffY+=48;
+        const gap=5, expertCount=state.expert==='shared'?3:2, exW=(mw-gap*(expertCount-1))/expertCount;
+        const names=state.expert==='shared'?['Expert A','Expert …','Shared']:['Expert A','Expert …'];
+        const centers=[];
+        names.forEach((name,i)=>{const ex=mx+i*(exW+gap);centers.push(ex+exW/2);node(ex,ffY,exW,32,state.activation==='silu-glu'?[name,'SiTU-GLU']:name,'expert');});
+        const routedCenters=state.expert==='shared'?centers.slice(0,-1):centers;
+        split(mc,routerBottom,routedCenters,ffY);
+        // The shared expert reads the input directly and does not depend on routing.
+        if(state.expert==='shared'){
+          const shared=centers[centers.length-1];
+          edge(`M ${mc} ${ffnEntry-8} L ${mx+mw+8} ${ffnEntry-8} L ${mx+mw+8} ${ffY-7} L ${shared} ${ffY-7} L ${shared} ${ffY}`,'aux');
+        }
+        const expertBottom=ffY+32;
+        ffY+=47; dot(mc,ffY+9);
+        merge(state.ffn==='latent'?routedCenters:centers,expertBottom,mc,ffY);
+        ffY+=18;
+        if(state.ffn==='latent'){
+          lineDown(mc,ffY,ffY+11); ffY+=11;
+          node(mx,ffY,mw,30,'원래 차원으로 투영','ffn'); ffY+=30;
+          if(state.expert==='shared'){
+            const shared=centers[centers.length-1];
+            lineDown(mc,ffY,ffY+10);
+            dot(mc,ffY+19);
+            edge(`M ${shared} ${expertBottom} L ${shared} ${ffY+19} L ${mc+9} ${ffY+19}`,'aux');
+            ffY+=28;
+          }
+        }
+      }
+      resY=ffY+18; y=residualMerge(ffnEntry,resY);
+      const decBottom=y+32;
+      section(decX,decY,decW,decBottom-decY,'DECODER · 인과적','decoder','v-decoder');
+
+      // Route the encoder stream to the exact decoder component which uses it.
+      if(hasEncoder && contextY!==null){
+        const ex=encX+encW/2;
+        if(t==='gsm'){
+          const memY=Math.max(encOutY+16,contextY-16);
+          node(encX+36,memY,encW-72,32,'공유 KV 상태','memory');
+          edge(`M ${ex} ${encOutY} L ${ex} ${memY}`,'aux');
+          edge(`M ${ex+((encW-72)/2)} ${memY+16} L ${decX+29} ${memY+16} L ${decX+29} ${contextY} L ${globalInputPoint.x} ${contextY}`,'aux');
+        } else if(t==='ced'){
+          const memY=contextY-14;
+          node(encX+36,memY,encW-72,30,'인코더에서 전역 KV 생성','memory');
+          edge(`M ${ex} ${encOutY} L ${ex} ${memY}`,'aux');
+          edge(`M ${encX+encW-36} ${memY+15} L ${decX+29} ${memY+15} L ${decX+29} ${contextY} L ${globalInputPoint.x} ${contextY}`,'aux');
+        } else {
+          const ex=encX+encW/2;
+          edge(`M ${ex} ${encOutY} L ${ex} ${contextY+17} L ${mx} ${contextY+17}`,'aux');
+          label(encX+encW/2+6,contextY+8,'encoder KV','tiny','start');
+        }
+      }
+      if(state.loop!=='none'){
+        const rail=650, end=decBottom-18, start=decY+37;
+        const by=decY+(decBottom-decY)/2;
+        if(state.loop==='messages'){
+          node(630,by-27,42,54,['블록','메시지'],'memory','v-loop');
+          edge(`M ${dc} ${end} L ${rail} ${end} L ${rail} ${by+27}`,'loop');
+          edge(`M ${rail} ${by-27} L ${rail} ${start} L ${dc} ${start} L ${dc} ${decY+44}`,'aux');
+          edge(`M 630 ${by} L ${decX+decW-9} ${by} L ${decX+decW-9} ${ffnEntry-8} L ${mx+mw} ${ffnEntry-8}`,'aux');
+          label(651,by+42,'이전 패스','tiny');
+        }else{
+          edge(`M ${dc} ${end} L ${rail} ${end} L ${rail} ${start} L ${dc} ${start} L ${dc} ${decY+44}`,'loop');
+          shapes.push(`<rect id="v-loop" x="630" y="${by-20}" width="40" height="40" fill="transparent"/>`);
+          label(651,by,'공유','tiny'); label(651,by+13,'가중치','tiny');
+        }
+      } else shapes.push(`<rect id="v-loop" x="${decX}" y="${decY}" width="1" height="1" fill="transparent"/>`);
+      const outY=decBottom+38;
+      lineDown(mc,decBottom-32,outY);
+      node(mx,outY,mw,34,state.output==='tied'?'공유 LM Head → Softmax':'독립 LM Head → Softmax','output','v-output');
+      if(state.output==='tied'){
+        const embeddingX=isSeq?dc:inputCenters[0];
+        edge(`M ${embeddingX} ${inputY+77} L 8 ${inputY+77} L 8 ${outY+17} L ${mx} ${outY+17}`,'aux');
+        label(17,outY+7,'임베딩 가중치 공유','tiny','start');
+      }
+      lineDown(mc,outY+34,outY+53);
+      node(mx,outY+53,mw,32,'다음 텍스트 토큰','output');
+      const height=1800;
+      const defs=`<defs><marker id="arrow-flow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 8 4 L 0 8 Z" fill="#83a68a"/></marker><marker id="arrow-aux" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 8 4 L 0 8 Z" fill="#99a7c8"/></marker></defs>`;
+      $('#diagram').innerHTML = `<svg class="architecture-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="선택한 모델의 데이터 흐름도. 입력, 인코더, 디코더와 선택한 연산 경로가 표시됩니다." xmlns="http://www.w3.org/2000/svg"><title>선택한 모델 구조</title>${defs}${bg.join('')}${wires.join('')}${shapes.join('')}${labels.join('')}</svg>`;
+    }
+    function renderDetails() {
+      const selected = groups.map(g => option(g.key));
+      const refs = [...new Set(selected.flatMap(o=>o.sources))];
+      const items = groups.map(g=>`<div class="config-item"><span>${escapeHTML(g.title)}</span><b>${escapeHTML(option(g.key).label)}</b></div>`).join('');
+      $('#details').innerHTML = `<div class="detail-label">현재 구성</div><div class="config-grid">${items}</div><div class="source-row"><span>참고 문서</span>${refs.map(id=>`<a href="${escapeHTML(sources[id].url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(sources[id].name)} ↗</a>`).join('')}</div>`;
+    }
+    function render() { renderSettings(); renderDiagram(); renderDetails(); }
+    $('#settings').addEventListener('toggle', event => {
+      const section = event.target;
+      if (!(section instanceof HTMLDetailsElement) || !section.dataset.comparison) return;
+      if(section.open) openComparisons.add(section.dataset.comparison);
+      else openComparisons.delete(section.dataset.comparison);
+    }, true);
+    $('#settings').addEventListener('scroll', event => {
+      const el = event.target;
+      if(el.classList && el.classList.contains('comparison-scroll')) comparisonScroll.set(el.dataset.comparisonScroll, el.scrollLeft);
+    }, true);
+    $('#settings').addEventListener('click', event => {
+      const button = event.target.closest('button[data-group]');
+      if (!button || button.disabled) return;
+      const key = button.dataset.group, id = button.dataset.id, g = group(key);
+      if (g.multi) state[key] = state[key].includes(id) ? state[key].filter(x=>x!==id) : [...state[key],id];
+      else state[key] = id;
+      const adjusted = reconcile();
+      render();
+      lastVisualTarget = {topology:'v-topology',sequence:'v-mix',convolution:'v-mix',global:'v-mix',compression:'v-mix',kvrep:'v-mix',local:'v-mix',sharing:'v-mix',loop:'v-loop',residual:'v-residual',ffn:'v-ffn',activation:'v-ffn',routing:'v-ffn',expert:'v-ffn',input:'v-input',embedding:'v-input',position:'v-position',heads:'v-heads',output:'v-output'}[key];
+      if (window.matchMedia('(min-width: 801px)').matches) {
+        const panel = document.querySelector('#diagram');
+        const target = document.getElementById(lastVisualTarget) || document.getElementById('v-decoder');
+        if (target) panel.scrollTo({top:panel.scrollTop + target.getBoundingClientRect().top - panel.getBoundingClientRect().top - 60, behavior:'smooth'});
+      }
+      const current = document.querySelector(`button[data-group="${key}"][data-id="${id}"]`);
+      if (current && !current.disabled) current.focus({preventScroll:true});
+      adjusted.forEach(key => document.querySelector(`button[data-group="${key}"][aria-pressed="true"]`)?.classList.add('auto-adjusted'));
+    });
+    document.querySelector('.mobile-nav a[href="#diagram-title"]').addEventListener('click', event => {
+      const target = document.getElementById(lastVisualTarget) || document.getElementById('v-decoder');
+      if (target) { event.preventDefault(); target.scrollIntoView({behavior:'smooth',block:'center',inline:'center'}); }
+    });
+    $('#reset').addEventListener('click', () => { state = structuredClone(defaults); lastVisualTarget = 'v-topology'; render(); $('#diagram').scrollTo({top:0,left:0}); });
+    render();
+  })();
+  </script>
+</body>
+</html>
