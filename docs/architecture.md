@@ -1,6 +1,6 @@
 # Multilingual Streaming ASR Architecture Specification
 
-<p align="center"><a href="architecture-anatomy.html"><strong>Open the interactive architecture figure →</strong></a><br>Explore the streaming transport, two-pass decoder loop, and silence rollback.</p>
+<p align="center"><a href="architecture-anatomy.html"><strong>Open the interactive architecture figure →</strong></a><br>Explore the streaming transport, two-pass decoder loop, and coda grounding.</p>
 
 ## 1. Overview & Design Goals
 
@@ -19,7 +19,7 @@ Rather than shrinking or discarding middle backbone layers, this design **preser
 | **Base Checkpoint** | `NVIDIA-Nemotron-3.5-Transcribe-30B-A4B` (`d = 2688`, 52L) | Preserves 40-lang Audio Encoder, Connector, Embeddings, LM Head, and full 52L depth |
 | **Topology** | **CED Topology A (Candidate 2 Split):** `L01–L19` (Causal Encoder) → `L20–L21` (Decoder Prelude) → `L22–L35` (Loop Core ×2: Block A + Block B) → `L36–L52` (Coda: Block C + Block D) | Exact 4-point `* → E` Attention alignment (`L20–21, L27–28, L34–35, L43–44`) matching Inkling 2 Mini |
 | **Audio Perception Frontend** | Inherited 32L Transformer ASR Encoder (`d = 1280`, shift-relative RoPE, ~0.6B) + Chunk-Causal Mask (`480 ms` default / `160 ms` low-latency / `800 ms` catch-up) + Fixed Left-Context KV Cache + Linear (`1280 → 2688`) | Preserves 40-lang acoustic representations; shift-relative RoPE enables unbounded multi-hour streaming; no Diarization or CTC |
-| **Streaming Protocol** | **Single-Stream Interleaved CED** (DeepSeek-V4.1 native `H_19` `4:1` compression) · Special-token-inclusive `4k`-aligned blocks · Immediate full `L00–L52` rollback on `<SILENCE>` | Multi-turn serving compatible; zero cross-turn audio/text mixing in `4:1` slots; removes silence completely from the model's acoustic + backbone stream |
+| **Streaming Protocol** | **Single-Stream Interleaved CED** (DeepSeek-V4.1 native `H_19` `4:1` compression) · Special-token-inclusive `4k`-aligned blocks · `<WAIT>` chunk-boundary control | Multi-turn serving compatible; zero cross-turn audio/text mixing in `4:1` slots; purely append-only streaming |
 | **Decoder Loop** | **Message-based 2-pass loop** over `L22–L35` (`Block A: 7L` + `Block B: 7L`) | Symmetric `MEMEM*E × 2`; ~0% weight VRAM duplication |
 | **Residual & Cross-Depth** | **Block Attention Residuals** across `L23–L52` + `Post-L52` (block deltas `v_{p,A}, v_{p,B}, v_C, v_D` + Prelude `v_0`; key-only `RMSNorm`) + Rank-64 Zero-Init Cross-Loop Controllers (`L22–L35`) | Matches Inkling 2 Mini full-decoder Block AttnRes; preserves relative block-norm ratios through Pre-`RMSNorm`; stable start at `out = input` |
 | **Sequence State** | `L01–L19` & `L36–L52`: Inherited **Mamba-2** (`L06, L13` GQA SWA `W = 512`)<br>`L22–L35` Core (6 recurrent layers): **RDA** + Depthwise **Causal Conv (`k = 4`)** | Decoupled erase/write gates & channel-wise decay prevent noise memory corruption; `L06/L13` SWA keeps Stage 1 strictly $O(1)$ |
@@ -128,7 +128,7 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
 
 ### Stage 1: Causal Encoder (`L01–L19`, 19 Layers, 1 Pass)
 - **Structure:** Inherited `L01–L19` (`(MEMEM*E) × 2 + MEMEM`): 9 Mamba-2, 8 `relu2` MoE (`top-6` + 1 shared), and 2 GQA Attention layers (`L06`, `L13`) bounded by a **Sliding Window (`W = 512`)** so Stage 1 memory remains strictly $O(1)$ across multi-hour streams.
-- **Behavior:** Audio blocks (`[<A>, a_1..a_{4k-2}, </A>]`) and non-empty text blocks (`[t_1..t_m, <WAIT>, (<WAIT> pad...)]`) pass causally through `L01–L19` once as a unified interleaved stream, producing `H_19` (the shared source for `4:1` `CSA2` Global KV and `L20` uncompressed local SWA). Strictly **`</A>`** (decode trigger) and emitted text tokens (**`t_1..t_m`**) proceed to `Stage 2 (L20–L52)`; `<A>`, audio frames `a_i`, and all `1–4` `<WAIT>` tokens (emitted first `<WAIT>` + `0–3` pads) stop at `L19`. When `m = 0` (`<WAIT>` or `<SILENCE>` emitted immediately at `</A>`), `0` text tokens are appended to `L01–L19`.
+- **Behavior:** Audio blocks (`[<A>, a_1..a_{4k-2}, </A>]`) and non-empty text blocks (`[t_1..t_m, <WAIT>, (<WAIT> pad...)]`) pass causally through `L01–L19` once as a unified interleaved stream, producing `H_19` (the shared source for `4:1` `CSA2` Global KV and `L20` uncompressed local SWA). Strictly **`</A>`** (decode trigger) and emitted text tokens (**`t_1..t_m`**) proceed to `Stage 2 (L20–L52)`; `<A>`, audio frames `a_i`, and all `1–4` `<WAIT>` tokens (emitted first `<WAIT>` + `0–3` pads) stop at `L19`. When `m = 0` (`<WAIT>` emitted immediately at `</A>`), `0` text tokens are appended to `L01–L19`.
 
 ### Stage 2: Decoder Prelude (`L20–L21`, 2 Layers, 1 Pass)
 - **`L20 (*)` — `CSA2 [Full]`:**
@@ -194,18 +194,17 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
 
 ---
 
-## 4. Single-Stream Interleaved Streaming Protocol & Full-Pipeline Silence Eviction
+## 4. Single-Stream Interleaved Streaming Protocol
 
 Audio chunks and generated transcript tokens share a **single unified stream** through `Stage 1 (L01–L19)`, matching DeepSeek-V4.1-Flash's multi-turn prefill/decode runtime (`User Turn = Audio Chunk Prefill`, `Assistant Turn = Text Decode`) and applying **native sequential `4:1` compression** directly on `H_19`.
 
-### 4.1 Special-Token-Inclusive `4k` Block Alignment
+### Special-Token-Inclusive `4k` Block Alignment
 
 Every audio turn and every non-empty text turn—**including boundary and control tokens**—is aligned to an exact multiple of `4`, guaranteeing that sequential `4:1` compression on `H_19` naturally yields pure audio KV slots and pure text KV slots with **zero cross-turn modality mixing or cross-turn carry-over** (within an active text turn, `1–3` uncommitted tokens briefly stage in `H_19` until a 4-token group completes, while remaining immediately visible via `L20`'s uncompressed `W = 256` local SWA):
 
 - **Control Tokens (reusing unused special token IDs):**
   - `<A>`, `</A>`: Audio chunk boundaries (`</A>` also triggers text decoding at `L20`).
-  - `<WAIT>`: Speech-in-progress / end-of-chunk read signal (keep audio, pause decoding, wait for next audio chunk).
-  - `<SILENCE>`: Pure silence / background noise signal (triggers immediate full-pipeline audio excision and state rollback).
+  - `<WAIT>`: End-of-chunk read signal (pause decoding and wait for the next audio chunk; emitted both after text tokens `t_1..t_m` and immediately at `</A>` when `m = 0`).
   - `<EOS>`: End of streaming session.
 - **Audio Block (`[<A>, a_1 .. a_{4k-2}, </A>]` = `4k` tokens):**
   - Because `<A>` and `</A>` occupy `2` tokens, audio frames are batched to **`4k - 2` frames** (`80 ms/frame`):
@@ -218,27 +217,15 @@ Every audio turn and every non-empty text turn—**including boundary and contro
   - To close an exact `4n`-token block in `H_19`, the runtime immediately feeds **`1–4` `<WAIT>` tokens** (the emitted first `<WAIT>` plus `0–3` trailing pad `<WAIT>`s) in **one parallel micro-prefill into `L01–L19` only**:
     - Example (`m = 3`): `[t_1, t_2, t_3, <WAIT>]` = `4` tokens (`1` `<WAIT>` micro-prefilled into `L01–L19` only; `0` extra pads).
     - Example (`m = 2`): `[t_1, t_2, <WAIT>, <WAIT>]` = `4` tokens (`2` `<WAIT>`s micro-prefilled into `L01–L19` only).
-  - If `m = 0` (`<WAIT>` or `<SILENCE>` emitted immediately at `</A>`): **`0` text tokens (`4 × 0`)** are appended to `L01–L19`.
-
-### 4.2 VAD-Free Full-Pipeline Silence Excision (`<WAIT>` vs. `<SILENCE>`)
-
-Separating `<WAIT>` (speech ongoing / mid-word lookahead) from `<SILENCE>` (pure silence / background noise) lets the model act as a 40-language neural VAD without an external VAD module. Whenever `<SILENCE>` is emitted, **that entire audio chunk is excised from the input stream across all stages (`Stage 0` + `L01–L52`)**, so the model perceives seamlessly stitched speech as if no silence ever occurred (works identically across `160 ms`, `480 ms`, and `800 ms` chunk sizes):
-
-1. **Speech-in-Progress (`<WAIT>` with `0` text tokens):** Keep the audio chunk across `Stage 0` and `L01–L52` (`0` text tokens added to `L01–L19`) so partial word onsets are never lost.
-2. **Any `<SILENCE>` Chunk (Immediate Full `L00–L52` Rollback):** Before each audio chunk begins, the runtime holds a lightweight pre-chunk state snapshot (tens of MiB per active stream). If `</A>` decodes `<SILENCE>`:
-   - **Evict `CSA2` Global KV:** Drop the newly appended global KV entries for that silence chunk (`0` long-term KV growth).
-   - **Rollback `Stage 0` Audio Encoder Cache:** Restore the pre-chunk left-context KV cache snapshot of the 32-layer Audio Perception Encoder so even the acoustic frontend sees cleanly stitched speech.
-   - **Rollback `Stage 1` (`L01–L19`):** Restore all `9` Mamba-2 recurrent/conv states and pop the chunk from `L06`/`L13` (`W = 512`) KV caches.
-   - **Rollback `Stage 2–4` Decoder States (`L20–L52`):** Pop the chunk from `L20`'s uncompressed `H_19` Local SWA (`W = 256`); restore all `12` Loop Core `RDA` + `Conv(k=4)` states (`L22–L35` × 2 passes) and all `8` Coda `Mamba-2` recurrent/conv states (`L36–L52`); and pop the `</A>` entry from all `5` Decoder Local SWA ring buffers (`L27` ×2, `L34` ×2, `L43`).
+  - If `m = 0` (`<WAIT>` emitted immediately at `</A>`): **`0` text tokens (`4 × 0`)** are appended to `L01–L19`.
 
 ```text
-[Speech Chunk 1 (6 frames = 480ms)]  → [<A>, a1..a6, </A>] (8 tok → 2 KV)
-                                       └─ Decode: t1, t2, t3, <WAIT> → micro-prefill 1×<WAIT> in L01–L19 (4 tok → 1 KV)
-[Onset Chunk 2 ("hel-")]             → [<A>, a7..a12, </A>] (8 tok → 2 KV)
-                                       └─ Decode: <WAIT> (speech ongoing → KEEP chunk, 0 text tok)
-[Silence Chunk 3+ (any silence)]     → Stage 0 + L01–L19 prefill + </A> L20–L52 decode → <SILENCE>
-                                       └─ EVICT CSA2 KV + FULL ROLLBACK (Stage 0 + L01–L52 snapshot: 0 token/state cost!)
-[Speech Chunk 4 ("-lo")]             → Sees Chunk 2 seamlessly stitched right before Chunk 4 across L00–L52
+[Audio Chunk 1 (6 frames = 480ms)]  → [<A>, a1..a6, </A>] (8 tok → 2 KV)
+                                      └─ Decode: t1, t2, t3, <WAIT> → micro-prefill 1×<WAIT> in L01–L19 (4 tok → 1 KV)
+[Audio Chunk 2 ("hel-")]            → [<A>, a7..a12, </A>] (8 tok → 2 KV)
+                                      └─ Decode: <WAIT> (m = 0 → keep chunk, 0 text tok appended to L01–L19)
+[Audio Chunk 3 ("-lo")]             → [<A>, a13..a18, </A>] (8 tok → 2 KV)
+                                      └─ Decode: t4, t5, <WAIT> → micro-prefill 2×<WAIT> in L01–L19 (4 tok → 1 KV)
 ```
 
 ---
@@ -258,16 +245,12 @@ Separating `<WAIT>` (speech ongoing / mid-word lookahead) from `<SILENCE>` (pure
 | **Audio Prefill Active Params** | ~3.9B *(Audio 0.6B + 52L ~3.3B)* | **~1.8B** *(Audio 0.6B + 19L ~1.2B; ~2.2× lighter per raw audio token; ~2.7B/frame amortized on 6-frame chunks)* | **~1.5B** *(~2.6× lighter raw; ~2.2B/frame amortized on 6-frame chunks)* | ~1.8B *(~2.8B/frame amortized on 6-frame chunks)* |
 | **Text Decode Active (2 passes total, excl. Audio Enc)** | ~3.7B *(52L ~3.3B + LM Head ~0.35B)* | **~4.0B** *(+10% active for +27% depth)* | **~3.3B** *(−9% — lighter than baseline despite 66L!)* | ~4.5B *(+23% active for +27% depth)* |
 
-> [!NOTE]
-> `<SILENCE>` rollback reduces **long-term Global KV memory and attention cost**, not audio prefill compute: each incoming silence chunk still executes `Stage 0` + `L01–L19` + `</A>` through `L20–L52` to classify `<SILENCE>` before rolling back.
-
 ### Why 2-Pass Looping Does NOT Multiply Inference VRAM
 
 - **Model Weight VRAM:** **+1–2% only** (Core weights `L22–L35` are reused identically across Pass 1 and Pass 2; only rank-64 cross-loop controllers and `L23–L52` + `Post-L52` Block AttnRes depth queries are added).
 - **1-Hour Continuous Streaming Global KV (`45,000` frames at `80 ms/frame`, `480 ms` = 6-frame default chunks):**
-  - **Upper bound (0% silence evicted):** `7,500` audio chunks × `8` tokens (`[<A>, a_1..a_6, </A>]`) = `60,000` audio-turn tokens (`15,000` compressed entries) + `~12,000` `4n`-aligned text tokens (`~3,000` entries) = **`~18,000` total entries** × (`d_c = 512` + `d_idx = 128`), shared across all 4 Decoder `CSA2` layers and both passes:
+  - `7,500` audio chunks × `8` tokens (`[<A>, a_1..a_6, </A>]`) = `60,000` audio-turn tokens (`15,000` compressed entries) + `~12,000` `4n`-aligned text tokens (`~3,000` entries) = **`~18,000` total entries** × (`d_c = 512` + `d_idx = 128`), shared across all 4 Decoder `CSA2` layers and both passes:
     - **BF16:** `~22 MiB` | **FP8:** `~11 MiB` | **NVFP4 (`d_c` NVFP4 w/ 16-elem FP8 scales + `d_idx` FP8):** `~7.1 MiB` *(or `~6.2 MiB` if `d_idx` is also NVFP4)*
-  - **Typical with ~35% silence excised (`<SILENCE>` full rollback):** `~12,750` entries → **BF16:** `~16 MiB` | **FP8:** `~8 MiB` | **NVFP4:** `~5.1 MiB` *(or `~4.4 MiB` with NVFP4 `d_idx`)*.
 - **Constant $O(1)$ Recurrent & Local States (Length-Independent):**
   - `Stage 0` Audio Encoder: `32` fixed left-context KV windows (shift-relative RoPE).
   - `Mamba-2`: `9` Causal Encoder (`L01–L19`) + `8` Coda (`L36–L52`) = `17` fixed recurrent/conv states.
@@ -275,7 +258,6 @@ Separating `<WAIT>` (speech ongoing / mid-word lookahead) from `<SILENCE>` (pure
   - `RDA` + `Conv(k=4)`: `6` layers × `2` passes = `12` fixed states.
   - `Decoder` SWA (`W = 256`): `L20` (`1×`, over uncompressed `H_19`) + `L27, L34` (`2×` passes each) + `L43` (`1×`) = `6` small ring buffers.
   - `Block AttnRes`: **`5` peak live vectors per active token** (`[v_0, v_{1,A}, v_{1,B}, v_{2,A}, partial_B]` during Pass 2 Block B, `[v_0, v_{2,A}, v_{2,B}, v_C, partial_D]` during `L46–L52`, and `[v_0, v_{2,A}, v_{2,B}, v_C, v_D]` at the `Post-L52` final read).
-  - `Silence Rollback Snapshot`: `1` shadow copy of `Stage 0` left-context KV + `29` backbone recurrent/conv states (tens of MiB per active stream).
 - **Training Activations (Only Place Memory Scales with Passes):** Activations inside `L22–L35` scale by `2×` for backprop; mitigated with standard activation checkpointing.
 
 ---
@@ -304,16 +286,15 @@ Because CTC is excluded, alignment is preserved directly through the inherited w
 - **Trainable:** `L20–L52` — explicitly **unfreezing Coda (`L36–L42`, `L45–L52`) at a low learning rate** (plus the new `<A>`, `</A>` input rows in `Token Embedding`) so the 8 Coda Mamba-2 layers adapt cleanly to starting from zero audio state at `</A>`.
 - **Objectives:** Teacher KL logit distillation + multilingual ASR cross-entropy.
 
-### Phase 2 — End-to-End Chunk-Causal Streaming & `<WAIT>` / `<SILENCE>` Adaptation
+### Phase 2 — End-to-End Chunk-Causal Streaming & `<WAIT>` Adaptation
 - Enable **Chunk-Causal Masks** (`480 ms` = 6 frames default / `160 ms` = 2 frames / `800 ms` = 10 frames catch-up with fixed left-context cache and shift-relative RoPE) in the 32-layer Audio Encoder, and enable `W = 512` SWA on `L06` and `L13`.
-- Construct `4k`-aligned single-stream interleaved sequences (`<A>...</A>`, `<WAIT>`, `<SILENCE>`) using offline word end-timestamps extracted from the Teacher (with 1-chunk lookahead).
+- Construct `4k`-aligned single-stream interleaved sequences (`<A>...</A>`, `<WAIT>`) using offline word end-timestamps extracted from the Teacher (with 1-chunk lookahead).
 - **Exact CED Gather/Scatter & Loss Masking (1:1 Inference Match):**
   - **Skip `L20–L52` (Input to `L01–L19` only, `Loss = 0`):** `<A>`, audio frames `a_i`, and—for non-empty text turns (`m > 0`)—**all `1–4` `<WAIT>` tokens** (emitted first `<WAIT>` + `0–3` trailing pads).
-  - **Never Appended to `L01–L19` (`0` tokens):** `m = 0` `<WAIT>`, `<SILENCE>`, and `<EOS>` (preserving exact `4k` alignment).
-  - **Enter `L20–L52` & Compute Loss on Output Logits:** Strictly **`</A>`** (target = `t_1`, `<WAIT>`, `<SILENCE>`, or `<EOS>`) and **`t_1..t_m`** (`t_1..t_{m-1}` target = `t_2..t_m`; `t_m` target = the **first `<WAIT>`** or `<EOS>`).
-- **Train–Inference Consistency for Full `<SILENCE>` Excision:** Continuous interleaved speech sequences have silence chunks excised (matching seamlessly stitched post-rollback inference), while `<SILENCE>` detection is trained via terminal/branched silence probe chunks appended to valid speech prefixes so silence states never leak into subsequent speech chunks.
+  - **Never Appended to `L01–L19` (`0` tokens):** `m = 0` `<WAIT>` and `<EOS>` (preserving exact `4k` alignment).
+  - **Enter `L20–L52` & Compute Loss on Output Logits:** Strictly **`</A>`** (target = `t_1`, `<WAIT>`, or `<EOS>`) and **`t_1..t_m`** (`t_1..t_{m-1}` target = `t_2..t_m`; `t_m` target = the **first `<WAIT>`** or `<EOS>`).
 - Include **5–10% Noisy Prefix Augmentation** (occasional simulated prior-chunk substitution/deletion) so the single stream trusts `H_19` acoustic evidence over minor past transcript errors.
-- Unfreeze the full network (`Stage 0`, `L01–L19`, `L20–L52`, `<A>`, `</A>`, `<WAIT>` rows in `Token Embedding`, and `<WAIT>`, `<SILENCE>` rows in `LM Head`) and fine-tune at low learning rates on multilingual streaming ASR data with on-policy Teacher KL distillation.
+- Unfreeze the full network (`Stage 0`, `L01–L19`, `L20–L52`, `<A>`, `</A>`, `<WAIT>` rows in `Token Embedding`, and `<WAIT>` row in `LM Head`) and fine-tune at low learning rates on multilingual streaming ASR data with on-policy Teacher KL distillation.
 
 ### Phase 3 — NVFP4 QAD (Weights + Global KV)
 - Apply **Quantization-Aware Distillation (QAD)** into **NVFP4** using the converged BF16 model as teacher:
