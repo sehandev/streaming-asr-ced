@@ -25,7 +25,7 @@ Rather than shrinking or discarding middle backbone layers, this design **preser
 | **Sequence State** | **100% Inherited `Mamba-2`** across all 23 recurrent layers (`L01–L19`: 9 · `L22–L35` Core: 6 × 2 passes = 12 states · `L36–L52`: 8) + `L06, L13` GQA SWA (`W = 512`) | Zero randomly initialized sequence mixers; uniform `Mamba-2` kernel stack (`d_conv = 4` built-in); `L06/L13` SWA keeps Stage 1 strictly $O(1)$ |
 | **Global Attention (`L20, L27, L34, L43`)** | **`CSA2-GQA` (Per-Layer `H_19` Projection):** Inherited `GQA (32Q / 2KV, head_dim = 128, NoPE)` + `4:1` `H_19` Compression + Shared Hierarchical Sparse Indexer (`L20 Full`, `L27 Reindex [P1 & P2]`, `L34 Reindex [P1] / Cross-Pass Reuse [P2]`, `L43 Reindex`) | Preserves 100% of pretrained `W_Q, W_K, W_V, W_O` across all 4 layers; single `Full` indexer scan at `L20` builds shared `d_idx = 128` keys & candidate pool; Pass 2 reuses Pass 1 per-layer Global KV & `L34` Top-K indices |
 | **Local Attention (`L20, L27, L34, L43`)** | **Sliding Window Attention (`W = 256`)** with **`GQA (32Q / 2KV, head_dim = 128)`** + **`ALiBi`**: `L20` attends over uncompressed `H_19` (audio + text); `L27, L34, L43` attend over decoder `[audio-end <|im_end|> + text]` | Matches inherited `32Q / 2KV` geometry (`2×` smaller Local SWA cache vs. `4KV`); `L20` compensates `4:1` global compression on the active frontier; `L27/34/43` track fresh per-pass text context |
-| **FFN / MoE** | **Default (`Core-LatentMoE`):** Core `6` MoE layers (`L23, L25, L28, L30, L32, L35`) → **`LatentMoE`** (`d = 2688 → l = 672`, 128 routed experts, **`top-6`**) + 1 Shared Expert (`d = 2688`); remaining `17` MoE layers (`L01–L19, L21, L36–L52`) → inherited standard `relu2` MoE *(optional `Full-LatentMoE` converts all 23)* | Direct truncated-SVD initialization from 2-matrix `relu2` weights; reduces Core routed-expert VRAM/comm ~4× and Core routed MACs ~3.2× |
+| **FFN / MoE** | **`Full-LatentMoE` (All 23/23 MoE layers `L01–L52`):** **`LatentMoE`** (`d = 2688 → l = 672`, 128 routed experts, **`top-6`**) + 1 Shared Expert (`d = 2688`) across Stage 1 (`8`), Prelude (`1`), Loop Core (`6`), and Coda (`8`) | Direct rank-672 truncated-SVD initialization from 2-matrix `relu2` weights across all 23 MoE layers; reduces routed-expert VRAM/comm ~4× and routed MACs ~3.2× (`~11.9B` total, Mixed NVFP4 `~9.1 GB`) |
 | **FFN Activation** | **`relu2`** ($\max(0, x)^2$, 2-matrix FFN) | 2/3 weight bandwidth vs 3-matrix GLU; one-sided high sparsity pairs natively with **NVFP4** 16-element micro-scaling |
 | **Output & Deployment** | Inherited Untied Multilingual **LM Head** | Supports **BF16 / FP8 / NVFP4** weights + **NVFP4 Global KV** deployment |
 
@@ -58,8 +58,8 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
 └────────────────────────────────────┬────────────────────────────────────┘
                                      ▼  Audio Embeddings (d = 2688)
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ Stage 1 · Causal Encoder (Inherited L01–L19, 19L, 1× Pass)              │
-│   (M E M E M * E) × 2 + M E M E M   [9 Mamba-2 · 8 MoE · 2 SWA(W=512)]  │
+│ Stage 1 · Causal Encoder (L01–L19, 19L, 1× Pass)                        │
+│   (M E M E M * E) × 2 + M E M E M  [9 Mamba-2 · 8 LatentMoE · 2 SWA512] │
 │   • Unified interleaved stream: [<|im_start|>, a1..a_{4k-2}, <|im_end|>,│
 │     t1..tm, <|im_end|>, (<|im_end|> pad...)] (every turn is 4k-aligned) │
 │   • ALL tokens produce H_19 → sequential 4:1 compressed into Global KV  │
@@ -75,7 +75,7 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
 │              4:1 compresses H_19 → per-layer Global KV (L20/27/34/43) & │
 │              shared indexer keys (d_idx=128) + candidate pool ONCE;     │
 │              Local SWA (W=256, 2KV, ALiBi) reads uncompressed H_19      │
-│   • L21 (E): MoE (relu2, top-6) → emits anchored Block 0 state (v_0)    │
+│   • L21 (E): LatentMoE (l=672, relu2, top-6) → anchored Block 0 (v_0)   │
 └────────────────────────────────────┬────────────────────────────────────┘
                                      ▼  v_0 (Stable Prelude Output)
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -90,9 +90,9 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
                                      ▼  (v_0, v_{2,A}, v_{2,B})
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ Stage 4 · Decoder Coda & Output (L36–L52, 17L, 1× Pass)                 │
-│   • Block C (L36–L44, 9L): 4×Mamba-2 · 4×MoE · L43 CSA2-GQA [Reindex]   │
+│   • Block C (L36–L44, 9L): 4×Mamba-2 · 4×LatentMoE · L43 CSA2-GQA       │
 │     Block AttnRes(v_0, v_{2,A}, v_{2,B}, [partial_C]) → commits v_C     │
-│   • Block D (L45–L52, 8L): 4×Mamba-2 · 4×MoE                            │
+│   • Block D (L45–L52, 8L): 4×Mamba-2 · 4×LatentMoE                      │
 │     Block AttnRes(v_0, v_{2,A}, v_{2,B}, v_C, [partial_D]) → commits v_D│
 │   • Post-L52 Read: Block AttnRes(v_0, v_{2,A}, v_{2,B}, v_C, v_D)       │
 │     → Final RMSNorm → Inherited Untied Multilingual LM Head             │
@@ -108,12 +108,12 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
    - Audio frames traverse `32L Audio Encoder + 19L Causal Encoder = 51L` before `H_19`, ensuring high semantic abstraction and high indexer recall at `L20`, while cutting per-frame backbone depth to **`19 / 52 = 36.5%` (2.74×)** (`63.8%` / `1.57×` chunk-amortized on default 6-frame `480 ms` chunks including `<|im_start|>` and the 66-layer audio-end `<|im_end|>` trigger).
 2. **Inkling 2 Mini-Inspired 4-Point Attention & Full-Decoder Block AttnRes Layout:**
    - Inkling 2 Mini places its 4 Full Attention layers at **Prelude end · Block A end · Block B end · Coda end** (4 blocks, 3 passes) and extends Block Attention Residuals through the Coda.
-   - This 2-pass split aligns its 4 Decoder `CSA2-GQA` (`* → E`) landmarks across the same 4 structural positions — **`L20–L21` (Prelude: `Full` + MoE → `v_0`) · `L27–L28` (Block A end: `Reindex` [P1 & P2] + LatentMoE → `v_{p,A}`) · `L34–L35` (Block B end: `Reindex` [P1] / Cross-Pass `Reuse` [P2] + LatentMoE → `v_{p,B}`) · `L43–L44` (Coda Block C end: `Reindex` + MoE → `v_C`)** — and appends Coda **`Block D` (`L45–L52` → `v_D`)** plus a final `Post-L52` Block AttnRes read before Final `RMSNorm` for pretrained output-space refinement.
+   - This 2-pass split aligns its 4 Decoder `CSA2-GQA` (`* → E`) landmarks across the same 4 structural positions — **`L20–L21` (Prelude: `Full` + LatentMoE → `v_0`) · `L27–L28` (Block A end: `Reindex` [P1 & P2] + LatentMoE → `v_{p,A}`) · `L34–L35` (Block B end: `Reindex` [P1] / Cross-Pass `Reuse` [P2] + LatentMoE → `v_{p,B}`) · `L43–L44` (Coda Block C end: `Reindex` + LatentMoE → `v_C`)** — and appends Coda **`Block D` (`L45–L52` → `v_D`)** plus a final `Post-L52` Block AttnRes read before Final `RMSNorm` for pretrained output-space refinement.
 3. **Symmetric `7L + 7L` Core & Final Audio Grounding in Coda:**
    - `Block A (L22–L28)` and `Block B (L29–L35)` are identical `MEMEM*E` (7-layer) blocks, terminating at `L28` (`v_{p,A}`) and `L35` (`v_{p,B}`).
    - Keeping `L43` inside Coda Block C lets the decoder run one **final audio grounding check** against `H_19` after 2-pass refinement, suppressing multilingual proper-noun and spelling hallucinations.
 4. **Bottom-of-Decoder Stability (Topology A):**
-   - Generated text tokens pass through inherited `L01–L19` before entering `L20–L21`, preserving exact pretrained hidden-state alignment from `L01–L19` throughout Phase 1a–1c CED training and Phase 2 streaming adaptation.
+   - Generated text tokens pass through `L01–L19` before entering `L20–L21`, preserving pretrained hidden-state alignment from `L01–L19` (anchored via `L19` hidden-state alignment during Phase 1b `Full-LatentMoE` SVD recovery) throughout Phase 1a–1c CED training and Phase 2 streaming adaptation.
 
 ---
 
@@ -127,14 +127,14 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
 - **Removed:** Nemotron 3 Diarization branch, sinusoidal speaker kernel, and CTC head.
 
 ### Stage 1: Causal Encoder (`L01–L19`, 19 Layers, 1 Pass)
-- **Structure:** Inherited `L01–L19` (`(MEMEM*E) × 2 + MEMEM`): 9 Mamba-2, 8 `relu2` MoE (`top-6` + 1 shared), and 2 GQA Attention layers (`L06`, `L13`) bounded by a **Sliding Window (`W = 512`)** so Stage 1 memory remains strictly $O(1)$ across multi-hour streams.
+- **Structure:** `L01–L19` (`(MEMEM*E) × 2 + MEMEM`): 9 inherited `Mamba-2`, 8 `relu2` **`LatentMoE`** (`l = 672`, `top-6` + 1 shared), and 2 inherited GQA Attention layers (`L06`, `L13`) bounded by a **Sliding Window (`W = 512`)** so Stage 1 memory remains strictly $O(1)$ across multi-hour streams.
 - **Behavior:** Audio blocks (`[<|im_start|>, a_1..a_{4k-2}, <|im_end|>]`) and non-empty text blocks (`[t_1..t_m, <|im_end|>, (<|im_end|> pad...)]`) pass causally through `L01–L19` once as a unified interleaved stream, producing `H_19` (the shared source for `4:1` `CSA2-GQA` Global KV/indexer projections and `L20` uncompressed local SWA K/V). Strictly the **audio-turn closing `<|im_end|>`** (decode trigger) and emitted text tokens (**`t_1..t_m`**) execute the decoder query/residual forward pass through `Stage 2–4 (L20–L52)`; `<|im_start|>`, audio frames `a_i`, and all `1–4` text-turn `<|im_end|>` tokens (emitted first `<|im_end|>` + `0–3` pads) skip the `L20–L52` decoder query path (contributing only via their `H_19` states to the `4:1` Global KV/indexer and `L20` Local SWA K/V projections). When `m = 0` (`<|im_end|>` emitted immediately at the audio-turn trigger), `0` text tokens are appended to `L01–L19`.
 
 ### Stage 2: Decoder Prelude (`L20–L21`, 2 Layers, 1 Pass)
 - **`L20 (*)` — `CSA2-GQA [Full]`:**
   - **Global Branch:** Runs the `4:1` `H_19` sequence compressor, projects `L20`'s `2KV × 128` (`512`-elem, `NoPE`) global KV via inherited `W_K, W_V` (while `L27, L34, L43` project their own per-layer `2KV × 128` global KV from the same `4:1` compressed `H_19`), computes shared indexer keys (`d_idx = 128`), and executes the decoder's sole full-context scan to construct the **hierarchical candidate pool** and initial Top-K.
   - **Local Branch (`W = 256`, GQA `32Q/2KV`, `head_dim = 128`, `ALiBi`):** Attends directly over the most recent `W = 256` **uncompressed `H_19` tokens (audio + text)**, preserving exact acoustic-text alignment on the active frontier and compensating for `4:1` global compression.
-- **`L21 (E)` — MoE (`relu2`, `top-6` + 1 shared):**
+- **`L21 (E)` — `LatentMoE` (`l = 672`, `relu2`, `top-6` + 1 shared):**
   - Refines the newly audio-grounded representation to emit the stable **Prelude anchor state `v_0` (`Block 0`)**.
 
 ### Stage 3: Decoder Loop Core (`L22–L35`, 14 Layers × 2 Passes)
@@ -179,15 +179,15 @@ L45–L52  (8L): M E M E M E M E                        [4M · 4E · 0*]        
      $$h = W_{\text{down}} [\operatorname{RMS}(\text{input}), \operatorname{RMS}(\text{message})], \qquad \text{out} = \bigl(1 - \tanh(W_{\text{forget}} h)\bigr) \odot \text{input} + \tanh(W_{\text{gain}} h) \odot \text{message}$$
    - `W_gain = 0` and `W_forget = 0` at initialization ensure Pass 2 starts smoothly at `out = input` without disrupting the pretrained backbone.
 
-4. **LatentMoE + Shared Expert + `relu2` (`top-6`)** *(Core MoE layers: `L23, L25, L28, L30, L32, L35`)*
+4. **`Full-LatentMoE` + Shared Expert + `relu2` (`top-6`)** *(All 23 MoE layers across `L01–L52`: 8 Stage 1 + 1 Prelude + 6 Loop Core + 8 Coda)*
    - **Activation:** **`relu2`** ($\max(0, x)^2$) — 2-matrix FFN (`W_up`, `W_down`), preserving 2/3 weight bandwidth vs 3-matrix GLU and high one-sided sparsity suited for **NVFP4** 16-element micro-scaling.
-   - **Latent Space:** Down-project `d = 2688 → l = 672` (`4:1`), execute `128` routed experts (`top-6` active via learned router in full `d = 2688`), up-project `672 → 2688`. Reduces routed-expert weight VRAM/communication by ~4× and routed MACs by ~3.2× (after accounting for latent down/up projections).
-   - **Direct Truncated-SVD Initialization:** Because both the baseline MoE and target `LatentMoE` use **2-matrix `relu2`** (`W_up`, `W_down`), pretrained `L22–L35` experts can be directly warm-started via rank-672 truncated SVD into shared latent projections + latent experts without introducing an uninitialized third gate matrix (with approximation error recovered in Phase 1b distillation).
+   - **Latent Space:** Down-project `d = 2688 → l = 672` (`4:1`), execute `128` routed experts (`top-6` active via learned router in full `d = 2688`), up-project `672 → 2688`. Reduces routed-expert weight VRAM/communication by ~4× and routed MACs by ~3.2× (after accounting for latent down/up projections) across the entire 52-layer backbone.
+   - **Direct Truncated-SVD Initialization:** Because both the baseline MoE and target `LatentMoE` use **2-matrix `relu2`** (`W_up`, `W_down`), all 23 pretrained MoE layers (`L01–L52`) can be directly warm-started via rank-672 truncated SVD into shared latent projections + latent experts without introducing an uninitialized third gate matrix (with approximation error recovered in Phase 1b distillation).
    - **Shared Expert:** `1` shared expert operating in full `d = 2688` with `relu2` (directly inherited from pretrained shared experts).
 
 ### Stage 4: Decoder Coda & Output Head (`L36–L52`, 17 Layers, 1 Pass)
 - **`Block C` (`L36–L44`, 9L):** `M E M E M E M * E` — `L36` reads `Block AttnRes(v_0, v_{2,A}, v_{2,B})` (omitting empty `partial_C`), `L37–L44` read `Block AttnRes(v_0, v_{2,A}, v_{2,B}, partial_C)`, **`L43` (`CSA2-GQA Reindex`)** runs a **final audio grounding check** against `H_19` after the 2-pass loop completes, and `L44` commits block delta **`v_C`**.
-- **`Block D` (`L45–L52`, 8L):** `M E M E M E M E` — `L45` reads `Block AttnRes(v_0, v_{2,A}, v_{2,B}, v_C)` (omitting empty `partial_D`), `L46–L52` read `Block AttnRes(v_0, v_{2,A}, v_{2,B}, v_C, partial_D)` across inherited Mamba-2 + `relu2` MoE refinement layers, and `L52` commits block delta **`v_D`**.
+- **`Block D` (`L45–L52`, 8L):** `M E M E M E M E` — `L45` reads `Block AttnRes(v_0, v_{2,A}, v_{2,B}, v_C)` (omitting empty `partial_D`), `L46–L52` read `Block AttnRes(v_0, v_{2,A}, v_{2,B}, v_C, partial_D)` across inherited `Mamba-2` + `relu2 LatentMoE` refinement layers, and `L52` commits block delta **`v_D`**.
 - **Final Read & Output Head:** **`Post-L52` `Block AttnRes(v_0, v_{2,A}, v_{2,B}, v_C, v_D)`** (`x_out`) → Final `RMSNorm` → inherited untied 40-language **LM Head**.
 
 ---
@@ -235,14 +235,14 @@ Every audio turn and every non-empty text turn—**including boundary and contro
 
 *(Component baseline: Audio Encoder `~0.6B`, 52L backbone `~3.3B` [`19L ≈ 1.2B`, `14L Pass 2 ≈ 0.85B`], Untied LM Head `~0.35B`, per-MoE `LatentMoE` active savings `~0.04B` after latent projections.)*
 
-| Metric | Baseline `Nemotron-3.5-Transcribe` | **Core-LatentMoE (Default)** *(Core 6 MoE → LatentMoE; rest inherited)* | **Full-LatentMoE Variant** *(All 23 MoE SVD → LatentMoE)* | **Direct-Upcycle Variant** *(All 23 standard MoE kept)* |
+| Metric | Baseline `Nemotron-3.5-Transcribe` | **`Full-LatentMoE` (Finalized)** *(All 23/23 MoE SVD → LatentMoE)* | *Reference: Core-LatentMoE* *(Core 6 MoE only)* | *Reference: Direct-Upcycle* *(All 23 standard MoE)* |
 | --- | --- | --- | --- | --- |
-| **Effective Depth (Text)** | 52 layers (1.00×) | **66 layers (1.27×)** | **66 layers (1.27×)** | **66 layers (1.27×)** |
+| **Effective Depth (Text)** | 52 layers (1.00×) | **66 layers (1.27×)** | 66 layers (1.27×) | 66 layers (1.27×) |
 | **Audio Prefill Backbone Depth** | 52 layers / frame | **19 L/tok (36.5% · 2.74×)** per raw audio frame<br>**`63.8%` (`1.57×`)** chunk-amortized on 6-frame `480 ms` chunks incl. `<|im_start|>` + 66L `<|im_end|>` (`52.9%` on 10-frame `800 ms`; `118.3%` on 2-frame `160 ms`) | Same (`36.5%` raw / `63.8%` 6-frame amortized) | Same (`36.5%` raw / `63.8%` 6-frame amortized) |
-| **Total Stored Parameters** | ~34.0B | **~27.5B** | **~11.9B** | ~33.0B |
-| **Stored Footprint (FP8 / Mixed NVFP4)** *(MoE `NVFP4` · Attn/Mamba/Audio `FP8` · Emb/LM `BF16`)* | ~35 GB / ~22 GB | **~28 GB / ~18 GB** *(~20 GB if Block D MoE stays FP8)* | **~13 GB / ~9.1 GB** | ~34 GB / ~21 GB |
-| **Audio Prefill Active Params** | ~3.9B *(Audio 0.6B + 52L ~3.3B)* | **~1.8B** *(Audio 0.6B + 19L ~1.2B; ~2.2× lighter per raw audio token; ~2.7B/frame amortized on 6-frame chunks)* | **~1.5B** *(~2.6× lighter raw; ~2.2B/frame amortized on 6-frame chunks)* | ~1.8B *(~2.8B/frame amortized on 6-frame chunks)* |
-| **Text Decode Active (2 passes total, excl. Audio Enc)** | ~3.7B *(52L ~3.3B + LM Head ~0.35B)* | **~4.0B** *(+10% active for +27% depth)* | **~3.3B** *(−9% — lighter than baseline despite 66L!)* | ~4.5B *(+23% active for +27% depth)* |
+| **Total Stored Parameters** | ~34.0B | **~11.9B** *(−65% vs baseline)* | ~27.5B | ~33.0B |
+| **Stored Footprint (FP8 / Mixed NVFP4)** *(MoE `NVFP4` · Attn/Mamba/Audio `FP8` · Emb/LM `BF16`)* | ~35 GB / ~22 GB | **~13 GB / ~9.1 GB** *(~9.7 GB if Block D MoE stays FP8)* | ~28 GB / ~18 GB *(~20 GB if Block D FP8)* | ~34 GB / ~21 GB |
+| **Audio Prefill Active Params** | ~3.9B *(Audio 0.6B + 52L ~3.3B)* | **~1.5B** *(Audio 0.6B + 19L ~0.9B; ~2.6× lighter per raw audio token; **~2.2B/frame** amortized on 6-frame chunks)* | ~1.8B *(~2.7B/frame amortized)* | ~1.8B *(~2.8B/frame amortized)* |
+| **Text Decode Active (2 passes total, excl. Audio Enc)** | ~3.7B *(52L ~3.3B + LM Head ~0.35B)* | **~3.3B** *(−9% — lighter than baseline despite 66L!)* | ~4.0B *(+10% active for +27% depth)* | ~4.5B *(+23% active for +27% depth)* |
 
 ### Why 2-Pass Looping Does NOT Multiply Inference VRAM
 
@@ -265,7 +265,7 @@ Every audio turn and every non-empty text turn—**including boundary and contro
 Because CTC is excluded, alignment is preserved directly through the inherited weights (`23/23 Mamba-2` + `6/6 GQA` 100% preserved) and frozen **`NVIDIA-Nemotron-3.5-Transcribe-30B-A4B`** teacher distillation. Phase 1 follows a **CED-First 3-stage curriculum (`1a → 1b → 1c`)** so every stage inherits 100% of the prior stage's adapted weights without cold-state shock.
 
 - **Optimizer, Hardware & Blackwell NVFP4 Training Recipe (`2× B200 180 GB`, 2-way FSDP):**
-  - **Optimizer:** **`Muon`** (Newton-Schulz orthogonalized momentum on 2D linear/expert matrices; `AdamW` on `< 1%` 1D norms, biases, Mamba-2 `A/D/dt_bias/conv1d`, routers, and `Block AttnRes` queries). Use **`FP32`-master Muon (`10 B/param`)** in Phase 1a–1c (`~92–151 GB/GPU`), and **`BF16` stochastic-rounding Muon (`6 B/param`)** in Phase 2–3 (`~124–137 GB/GPU`, or keep `FP32`-master by freezing `L01–L19` routed MoE experts).
+  - **Optimizer:** **`Muon`** (Newton-Schulz orthogonalized momentum on 2D linear/expert matrices; `AdamW` on `< 1%` 1D norms, biases, Mamba-2 `A/D/dt_bias/conv1d`, routers, and `Block AttnRes` queries). Because `Full-LatentMoE` shrinks the student to `~11.9B` from Phase 1b onward, **`FP32`-master Muon (`10 B/param`)** fits comfortably across **every phase** (`1a`: `~151 GB/GPU` [`~109 GB` BF16-SR], `1b`: `~128 GB/GPU`, `1c`: `~92 GB/GPU`, `2`: `~119 GB/GPU`, `3`: `~126 GB/GPU`) — zero `BF16-SR` precision compromise required (optional `BF16-SR` lowers Phase 2–3 further to `~97–104 GB/GPU`).
   - **Optional Native NVFP4 Training Acceleration (per NVIDIA *Pretraining LLMs with NVFP4*, arXiv:2509.25149):** Run `L03–L44` MoE/FFN GEMMs via Blackwell Transformer Engine (`NVTEGroupedTensor`) with **2D `16×16` weight scaling**, **1D `1×16` activation/gradient scaling**, **`16×16` RHT on `Wgrad` inputs**, and **hardware stochastic rounding on backward gradients only** (RTNE on forward). Keep **`Stage 0`, `L01–L02`, `Block D (L45–L52)`, `Mamba-2` SSM scan, `CSA2-GQA` softmax/indexer, routers, `Block AttnRes`, `Rank-64` controllers, `Token Embedding`, and `LM Head`** in `BF16/FP8`, and switch to a **BF16 cooldown** in the final ~15–20% of Phase 2 before Phase 3 QAD.
 
 ### Phase 1a — Pure CED Conversion (1-Pass, 52L, Uncompressed `H_19` `GQA` · Standard MoE · Zero Random Init)
@@ -273,22 +273,22 @@ Because CTC is excluded, alignment is preserved directly through the inherited w
 - **Data Regime:** Offline utterances (`≤ 30 s`, `≤ 374` audio frames) wrapped as `4k`-aligned `[<|im_start|>, a_1..a_{4k-2}, <|im_end|>, t_1..t_m]` (with `t_m` predicting `<|im_end|>`, matching the Teacher's native end-of-turn output 1:1).
 - **Frozen:** `Audio Encoder`, `Connector`, `Token Embedding`, `L01–L19`, `LM Head`.
 - **Trainable:** `L20–L52` (`L20, L27, L34, L43` GQA at standard LR; `Mamba-2` + `MoE` at low LR for cold-state decoder adaptation).
-- **Objectives:** Next-token KL logit distillation from frozen offline `Nemotron-3.5-Transcribe-30B-A4B` + multilingual ASR cross-entropy → produces the lossless **`Pure-CED-52L`** checkpoint (used as the frozen **`CED-Teacher`**, keeping only its `L20–L44` slice `~15.1B` resident alongside shared frozen `Stage 0 + L01–L19`).
+- **Objectives:** Next-token KL logit distillation from frozen offline `Nemotron-3.5-Transcribe-30B-A4B` + multilingual ASR cross-entropy → produces the lossless **`Pure-CED-52L`** checkpoint. Because `L01–L19` stays frozen in Phase 1a, `Pure-CED-52L` shares `Stage 0 + L01–L19` bit-for-bit with the already-resident frozen original Teacher, so only its **`L20–L44` slice (`~15.1B` FP8)** needs to stay resident as the frozen **`CED-Teacher`** in Phase 1b–1c.
 
-### Phase 1b — `CSA2-GQA` (`4:1` Compression · Sparse Indexer · Local SWA) & `6 Core LatentMoE` (1-Pass, CED ON)
-- **Architectural Setup:** Keep 100% of Phase 1a's CED-adapted `L20, L27, L34, L43` `GQA (32Q/2KV)` weights and attach the `4:1` `H_19` compressor, shared `d_idx = 128` hierarchical sparse indexer (`L20 Full`, `L27/L34/L43 Reindex`), and `W = 256` Local SWA (`32Q/2KV, ALiBi`); warm-start the 6 Core MoE layers (`L23, L25, L28, L30, L32, L35`) into `relu2 LatentMoE (l = 672)` via rank-672 truncated SVD *(for the optional `Full-LatentMoE` variant, apply the same SVD conversion and unfreezing to the remaining 17 MoE layers in `L01–L19, L21, L36–L52` here)*.
+### Phase 1b — `CSA2-GQA` (`4:1` Compression · Sparse Indexer · Local SWA) & `Full-LatentMoE` (All 23 MoE Layers SVD, 1-Pass, CED ON)
+- **Architectural Setup:** Keep 100% of Phase 1a's CED-adapted `L20, L27, L34, L43` `GQA (32Q/2KV)` weights and attach the `4:1` `H_19` compressor, shared `d_idx = 128` hierarchical sparse indexer (`L20 Full`, `L27/L34/L43 Reindex`), and `W = 256` Local SWA (`32Q/2KV, ALiBi`); warm-start **all 23 MoE layers (`L01–L19` 8L, `L21` 1L, `L22–L35` 6L, `L36–L52` 8L)** into `relu2 LatentMoE (l = 672)` via rank-672 truncated SVD (`~33.0B → ~11.9B`).
 - **Data Regime (2-Stage Length Curriculum):**
-  - **Stage 1 (Local-Frontier Stabilization):** Capped at **`≤ 12 s` (`≤ 150` audio frames → `≤ 152` audio-block tokens, filtered by `audio_tokens + m ≤ 256`)**, keeping the entire utterance inside `L20`'s `W = 256` Local SWA window while the `4:1` compressor and indexer warm up.
+  - **Stage 1 (Local-Frontier Stabilization):** Capped at **`≤ 12 s` (`≤ 150` audio frames → `≤ 152` audio-block tokens, filtered by `audio_tokens + m ≤ 256`)**, keeping the entire utterance inside `L20`'s `W = 256` Local SWA window while the `4:1` compressor, indexer, and 23 `LatentMoE` SVD projections warm up.
   - **Stage 2 (Global-KV Grounding):** Expand to **`≤ 30 s` (`≤ 374` audio frames → `≤ 376` audio-block tokens, `4k - 2` aligned)** so `L20`'s Local SWA overflows and the `4:1` Global KV + sparse indexer path is explicitly trained under CED.
-- **Frozen:** `Audio Encoder`, `Connector`, `Token Embedding`, `L01–L19`, **`L36–L42`, `L45–L52`** (already cold-state adapted in Phase 1a), `LM Head`.
-- **Trainable:** `L20–L35` (`4:1` compressor, indexer, `CSA2-GQA`, `L21`, `6 LatentMoE`, Core `Mamba-2` at low LR) and `L43–L44`.
-- **Objectives:** Exact 1:1 CED hidden-state alignment against frozen **`Pure-CED-52L`** (`L35 → CED-Teacher L35`, `L44 → CED-Teacher L44`) + frozen original Teacher KL logit distillation + multilingual ASR cross-entropy.
+- **Frozen:** `Audio Encoder`, `Connector`, `Token Embedding`, `LM Head`.
+- **Trainable:** All `L01–L52` backbone modules (`23 LatentMoE` layers, `4:1` compressor, indexer, `CSA2-GQA`, and `23 Mamba-2` at low LR; `~10.6B` trainable total).
+- **Objectives:** Feed the frozen original Teacher's `L19` output (`H_19`) into the frozen **`Pure-CED-52L`** `L20–L44` slice (zero duplicated `L01–L19` VRAM) for **3-point exact hidden-state alignment** (`L19 → Teacher L19` to recover `Stage 1` 8-layer SVD error, `L35 → CED-Teacher L35`, `L44 → CED-Teacher L44`) + frozen original Teacher KL logit distillation + multilingual ASR cross-entropy.
 
 ### Phase 1c — 2-Pass Message Loop & Full-Decoder `Block AttnRes` Activation (CED ON, 52L → 66L)
 - **Data Regime:** Same `4k`-aligned CED offline regime (`≤ 30 s`, `≤ 374` audio frames) — 2-pass activations run only over decoder text tokens (`<|im_end|> + t_1..t_m`), keeping training memory 3–5× lighter than non-CED looping.
 - **Architectural Activation:** Enable **Pass 2** (`Rank-64 Zero-Init Cross-Loop Controllers` on all Core layers `L22–L35`, separate Pass 2 `Mamba-2` states, `L34` Cross-Pass `Reuse`) and **Block Attention Residuals** across `L23–L52` + `Post-L52` (block deltas `v_{p,A}, v_{p,B}, v_C, v_D` + `v_0`, key-only `RMSNorm`). Zero initialization ($q_l = 0$, $W_{\text{gain}} = W_{\text{forget}} = 0$) yields uniform $1/K$ block averages whose Pre-`RMSNorm` / Final `RMSNorm` inputs match converged Phase 1b at Step 0 (up to negligible $\epsilon$ scaling).
-- **Frozen:** `Audio Encoder`, `Connector`, `Token Embedding`, `L01–L19`, Coda Mamba-2/MoE weights (`L36–L42`, `L45–L52`), `LM Head`.
-- **Trainable:** `L20–L35`, `L43–L44`, cross-loop controllers, and all lightweight `Block AttnRes` depth-query parameters across `L23–L52` + `Post-L52 (q_out)`.
+- **Frozen:** `Audio Encoder`, `Connector`, `Token Embedding`, `L01–L19` (SVD-recovered in Phase 1b), Coda Mamba-2/LatentMoE weights (`L36–L42`, `L45–L52`), `LM Head`.
+- **Trainable:** `L20–L35`, `L43–L44`, cross-loop controllers, and all lightweight `Block AttnRes` depth-query parameters across `L23–L52` + `Post-L52 (q_out)` (`~4.0B` trainable).
 - **Objectives:** Scale-invariant hidden-state alignment on block-boundary `Block AttnRes` reads (`RMS(x_36) → RMS(CED-Teacher L35)` over `[v_0, v_{2,A}, v_{2,B}]`, and `RMS(x_45) → RMS(CED-Teacher L44)` over `[v_0, v_{2,A}, v_{2,B}, v_C]`) + frozen original Teacher KL logit distillation + multilingual ASR cross-entropy.
 
 ### Phase 2 — End-to-End Chunk-Causal Streaming & Turn-Boundary (`<|im_end|>`) Adaptation
@@ -301,12 +301,12 @@ Because CTC is excluded, alignment is preserved directly through the inherited w
 - Include **5–10% Noisy Prefix Augmentation** (occasional simulated prior-chunk substitution/deletion) so the single stream trusts `H_19` acoustic evidence over minor past transcript errors.
 - **Masked Offline-to-Streaming Teacher KL:** Run the frozen offline `Nemotron-3.5-Transcribe-30B-A4B` Teacher in parallel on the utterance's offline `[ALL AUDIO] → [stripped text prefix t_1..t_k]` (with `<|im_start|>` and `<|im_end|>` removed, preserving any noisy-prefix tokens so Teacher logits condition on the same text prefix). Set **`Loss_KL = 0` on all `<|im_end|>` and `<|endoftext|>` targets** (audio-end trigger when `m = 0`, and `t_m` ending each chunk or session) so streaming CE learns chunk-end vs. session-end timing without interference; on text-token (`t_1..t_m`) targets only, apply KL over the renormalized text vocabulary $V \setminus \{\text{<|im\_end|>}, \text{<|endoftext|>}\}$ (with low KL weight, e.g., $\lambda_{\text{KL}} \approx 0.1\text{–}0.3$, optionally decayed late in Phase 2).
 - **Frozen:** Pretrained `Token Embedding` (entire table) and pretrained vocabulary rows of `LM Head` (except `<|im_end|>` and `<|endoftext|>`).
-- **Trainable:** `Stage 0` (`Audio Encoder` + `Connector`), `L01–L19`, `L20–L52`, and the `<|im_end|>`, `<|endoftext|>` rows of `LM Head` — fine-tuned at low learning rates on multilingual streaming ASR data using streaming cross-entropy + the masked offline-to-streaming Teacher KL above.
+- **Trainable:** `Stage 0` (`Audio Encoder` + `Connector`), `L01–L19`, `L20–L52`, and the `<|im_end|>`, `<|endoftext|>` rows of `LM Head` (`~11.2B` trainable — fits cleanly in **`FP32`-master `Muon`** at `~119 GB/GPU` on `2× B200`) — fine-tuned at low learning rates on multilingual streaming ASR data using streaming cross-entropy + the masked offline-to-streaming Teacher KL above.
 
 ### Phase 3 — Mixed-Precision NVFP4 QAD (Weights + Global KV)
-- Apply **Quantization-Aware Distillation (QAD)** into Mixed **NVFP4** using the converged BF16 (post-cooldown) Phase 2 model as teacher:
-  - **Weights:** `NVFP4` (`0.5625 B/param`, 16-element FP8 micro-scaling blocks) for `relu2` MoE/FFN weights (optionally retaining `Block D` `L45–L52` MoE in `FP8`), `FP8` for `Stage 0`, attention, and `Mamba-2` projections, and `BF16` for `Token Embedding` and `LM Head`.
-  - **Global KV Cache:** Explicit **`NVFP4` quantization & calibration** for the 4 per-layer `4:1` compressed `CSA2-GQA` Global KV caches (`4 × 2KV × 128 × 2 = 2,048` elems, with shared `d_idx = 128` indexer keys in `FP8` or `NVFP4`), enabling single-GPU real-time 40-language streaming deployment (**`24 GB VRAM`** for Default `Core-LatentMoE` at `~18 GB` weights, or **`12–16 GB VRAM`** for `Full-LatentMoE` at `~9.1 GB` weights).
+- Apply **Quantization-Aware Distillation (QAD)** into Mixed **NVFP4** (`~126 GB/GPU` in **`FP32`-master `Muon`** on `2× B200`) using the converged BF16 (post-cooldown) Phase 2 model as teacher:
+  - **Weights:** `NVFP4` (`0.5625 B/param`, 16-element FP8 micro-scaling blocks) for all 23 `relu2 LatentMoE` weights (optionally retaining `Block D` `L45–L52` MoE in `FP8`), `FP8` for `Stage 0`, attention, and `Mamba-2` projections, and `BF16` for `Token Embedding` and `LM Head`.
+  - **Global KV Cache:** Explicit **`NVFP4` quantization & calibration** for the 4 per-layer `4:1` compressed `CSA2-GQA` Global KV caches (`4 × 2KV × 128 × 2 = 2,048` elems, with shared `d_idx = 128` indexer keys in `FP8` or `NVFP4`), enabling single **`12–16 GB VRAM` GPU** real-time 40-language streaming deployment (**`~9.1 GB`** Mixed NVFP4 weights, or **`~9.7 GB`** if `Block D` MoE stays `FP8`, plus `~22 MiB/h` Global KV).
 
 ---
 

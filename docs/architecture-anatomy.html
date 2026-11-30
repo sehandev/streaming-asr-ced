@@ -9,7 +9,7 @@
 <text class="stage-label" x="42" y="44">STREAM INPUT</text><rect class="blk bblue" x="42" y="59" width="205" height="54" rx="6"/><text class="label" x="58" y="82">16 kHz audio</text><text class="sub" x="58" y="100">log-mel · 8× frame stack · 80 ms</text>
 <path class="flow" d="M247 86h34"/><rect class="blk bblue" x="286" y="59" width="206" height="54" rx="6"/><text class="label" x="302" y="82">Chunk-causal frontend</text><text class="sub" x="302" y="100">32L Transformer · left KV cache</text>
 <path class="flow" d="M492 86h38"/><rect class="blk bteal" x="535" y="59" width="245" height="54" rx="6"/><text class="label" x="551" y="82">Unified stream · exact 4k blocks</text><text class="sub" x="551" y="100">&lt;|im_start|&gt; audio &lt;|im_end|&gt; · text</text>
-<path class="flow" d="M780 86h38"/><rect class="blk bteal" x="823" y="59" width="330" height="54" rx="6"/><text class="label" x="839" y="82">Causal encoder · L01–L19</text><text class="sub" x="839" y="100">9 Mamba-2 · 8 MoE · 2 SWA (W=512) → H₁₉</text>
+<path class="flow" d="M780 86h38"/><rect class="blk bteal" x="823" y="59" width="330" height="54" rx="6"/><text class="label" x="839" y="82">Causal encoder · L01–L19</text><text class="sub" x="839" y="100">9 Mamba-2 · 8 LatentMoE · 2 SWA (512) → H₁₉</text>
 <!-- stage group backgrounds -->
 <rect class="stage stage1" x="42" y="157" width="310" height="352" rx="9"/><text class="stage-label" x="58" y="181">STAGE 1 · CAUSAL ENCODER OUTPUT</text>
 <rect class="stage stage2" x="374" y="157" width="230" height="352" rx="9"/><text class="stage-label" x="390" y="181">STAGE 2 · PRELUDE</text>
@@ -23,12 +23,12 @@
 <!-- prelude -->
 <rect class="blk bgold" x="394" y="207" width="190" height="124" rx="6"/><text class="label" x="410" y="233">L20 · CSA2-GQA Full</text><text class="sub" x="410" y="254">Inherited 32Q/2KV · NoPE</text><text class="sub" x="410" y="273">build candidate pool + Top-K</text><text class="sub" x="410" y="292">Local SWA · 2KV + ALiBi</text><text class="tiny" x="410" y="315">only full-context scan</text>
 <path class="flow" d="M332 357h59"/><path class="flow" d="M188 358q105 72 205 0"/><text class="micro" x="395" y="354">KV + recent H₁₉</text>
-<rect class="blk bgold" x="394" y="372" width="190" height="61" rx="6"/><text class="label" x="410" y="397">L21 · MoE</text><text class="sub" x="410" y="417">top-6 + shared → anchor v₀</text><path class="flow" d="M489 331v35"/>
-<rect class="blk white" x="394" y="456" width="190" height="35" rx="5"/><text class="sub" x="410" y="478">one pass · establishes decoder state</text>
+<rect class="blk bgold" x="394" y="372" width="190" height="61" rx="6"/><text class="label" x="410" y="397">L21 · LatentMoE</text><text class="sub" x="410" y="417">l=672 · top-6 + shared → v₀</text><path class="flow" d="M489 331v35"/>
+<rect class="blk white" x="394" y="456" width="190" height="35" rx="5"/><text class="sub" x="410" y="478">one pass · anchors decoder v₀</text>
 <!-- core loop -->
 <rect class="blk bviolet" x="650" y="207" width="320" height="42" rx="6"/><text class="label" x="666" y="233">Pass 1: start from v₀ → write v₁,A and v₁,B</text>
-<rect class="blk bviolet pass1" x="650" y="267" width="145" height="91" rx="6"/><text class="label" x="666" y="291">Block A</text><text class="sub" x="666" y="311">L22–L28 · 7 layers</text><text class="sub" x="666" y="330">Mamba-2 / MoE / CSA2</text><text class="tiny" x="666" y="348">commit v₁,A</text>
-<rect class="blk bviolet pass1" x="825" y="267" width="145" height="91" rx="6"/><text class="label" x="841" y="291">Block B</text><text class="sub" x="841" y="311">L29–L35 · 7 layers</text><text class="sub" x="841" y="330">Mamba-2 / MoE / CSA2</text><text class="tiny" x="841" y="348">commit v₁,B</text>
+<rect class="blk bviolet pass1" x="650" y="267" width="145" height="91" rx="6"/><text class="label" x="666" y="291">Block A</text><text class="sub" x="666" y="311">L22–L28 · 7 layers</text><text class="sub" x="666" y="330">Mamba-2 · LatE · CSA2</text><text class="tiny" x="666" y="348">commit v₁,A</text>
+<rect class="blk bviolet pass1" x="825" y="267" width="145" height="91" rx="6"/><text class="label" x="841" y="291">Block B</text><text class="sub" x="841" y="311">L29–L35 · 7 layers</text><text class="sub" x="841" y="330">Mamba-2 · LatE · CSA2</text><text class="tiny" x="841" y="348">commit v₁,B</text>
 <path class="flow" d="M584 401h48v-88h12"/><path class="flow" d="M795 312h25"/><path class="flow" d="M898 358v36h-175v-29"/>
 <rect class="blk bviolet pass2" x="650" y="386" width="320" height="42" rx="6"/><text class="label" x="666" y="412">Pass 2: restart from v₀ + cross-loop messages</text>
 <path class="flow pass2" d="M723 428v19h102v-19"/><text class="micro" x="682" y="465">A ↔ B messages · rank-64 zero-init controller</text>

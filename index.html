@@ -1,0 +1,893 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <title>Streaming CED-Loop ASR — 확정 아키텍처 비교 (기존 vs. 확정)</title>
+  <style>
+    :root{
+      color-scheme:light;
+      --ink:#18231f;
+      --muted:#65726a;
+      --paper:#f7f7f2;
+      --white:#ffffff;
+      --line:#e1e7de;
+      --green:#245c43;
+      --green-dark:#163c2e;
+      --mint:#ecf6e8;
+      --mint-line:#a9cea2;
+      --amber:#fff6e5;
+      --amber-line:#e2be79;
+      --amber-ink:#8c5614;
+      --rose:#fdf0f0;
+      --rose-line:#e3a8a8;
+      --rose-ink:#9b3535;
+      --slate:#f3f5f7;
+      --slate-line:#cfd7df;
+      --slate-ink:#495968;
+      --blue:#eff4fd;
+      --blue-line:#c5d6f2;
+      --violet:#f3effb;
+      --violet-line:#cfc2ea;
+      --shadow:0 16px 48px rgba(24,44,34,.06);
+      --sans:Inter,Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+      --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.55}
+    a{color:inherit}
+    a:focus-visible{outline:3px solid #8eb97b;outline-offset:3px}
+
+    /* Topbar */
+    .topbar{position:sticky;top:0;z-index:20;min-height:64px;background:rgba(255,255,255,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:10px clamp(20px,3.5vw,56px);justify-content:space-between;gap:14px;flex-wrap:wrap}
+    .brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:-.04em;font-size:15.5px}
+    .brand-mark{width:30px;height:30px;border-radius:9px;background:var(--green-dark);display:grid;place-items:center;color:#d9edc7;flex:none}
+    .brand-mark svg{width:18px}
+    .brand-badge{font:700 10px var(--mono);letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--mint);border:1px solid var(--mint-line);color:var(--green)}
+    .top-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .top-link{text-decoration:none;border:1px solid #d9e2d6;border-radius:9px;padding:6px 12px;background:#fff;color:#3d5346;font-size:11.5px;font-weight:700;transition:.15s}
+    .top-link:hover{border-color:#97c290;background:#f3f9f0;color:var(--green)}
+    .top-link.primary{background:var(--green-dark);border-color:var(--green-dark);color:#e4f2d8}
+    .top-link.primary:hover{background:var(--green);border-color:var(--green)}
+
+    main{max-width:1660px;margin:auto;padding:34px clamp(20px,3.5vw,56px) 72px}
+
+    /* Hero */
+    .hero{margin-bottom:24px}
+    .eyebrow{display:inline-flex;align-items:center;gap:8px;font:700 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:#3a644a;background:#ebf4e7;border:1px solid #d2e4cd;padding:5px 11px;border-radius:999px;margin-bottom:12px}
+    .hero h1{font-size:clamp(26px,2.8vw,40px);line-height:1.2;letter-spacing:-.05em;margin:0 0 10px;font-weight:800}
+    .hero p{margin:0;max-width:1040px;color:#516157;font-size:13.5px;line-height:1.65}
+    .hero p strong{color:#1d3b2c}
+
+    /* KPI Diff Strip */
+    .kpi-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:24px}
+    .kpi{background:#fff;border:1px solid var(--line);border-radius:13px;padding:13px 14px;box-shadow:0 8px 22px rgba(24,44,34,.035)}
+    .kpi-label{font-size:10px;font-weight:750;color:#738377;letter-spacing:.03em;text-transform:uppercase}
+    .kpi-diff{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:5px;font-variant-numeric:tabular-nums}
+    .kpi-old{font-size:11.5px;font-weight:650;color:#8b9690;text-decoration:line-through}
+    .kpi-arrow{font-size:11px;color:#93a697;font-weight:700}
+    .kpi-new{font-size:16.5px;font-weight:800;letter-spacing:-.035em;color:#18412f}
+    .kpi-sub{font-size:10.5px;color:#627268;margin-top:4px;line-height:1.38}
+
+    /* Diff Legend */
+    .legend-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 16px;margin-bottom:16px}
+    .legend-title{font-size:11.5px;font-weight:750;color:#31493c}
+    .legend-items{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11px;font-weight:650;color:#4f5f56}
+    .pill{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;letter-spacing:.01em;white-space:nowrap}
+    .pill-keep{background:var(--slate);border:1px solid var(--slate-line);color:var(--slate-ink)}
+    .pill-mod{background:var(--amber);border:1px solid var(--amber-line);color:var(--amber-ink)}
+    .pill-add{background:var(--mint);border:1px solid var(--mint-line);color:var(--green)}
+    .pill-del{background:var(--rose);border:1px solid var(--rose-line);color:var(--rose-ink)}
+
+    /* Side-by-side Architecture Comparison */
+    .compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:stretch;margin-bottom:28px}
+    .arch-panel{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
+    .arch-panel.finalized{border-color:#b8d7b2;box-shadow:0 18px 50px rgba(36,92,67,.09)}
+    .panel-head{padding:18px 22px;border-bottom:1px solid #ebf0e8;display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+    .arch-panel.baseline .panel-head{background:#fafbf9}
+    .arch-panel.finalized .panel-head{background:linear-gradient(180deg,#f2f9ef 0%,#ffffff 100%)}
+    .panel-kicker{font:700 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;margin-bottom:3px}
+    .arch-panel.baseline .panel-kicker{color:#73807b}
+    .arch-panel.finalized .panel-kicker{color:#2a694c}
+    .panel-head h2{font-size:16.5px;letter-spacing:-.035em;margin:0}
+    .panel-sub{font-size:11.5px;color:#66756c;margin-top:3px}
+    .panel-tag{font:700 10.5px var(--mono);padding:4px 9px;border-radius:8px;white-space:nowrap;flex:none}
+    .arch-panel.baseline .panel-tag{background:#eef1f3;color:#4f5f6d;border:1px solid #d7dfe5}
+    .arch-panel.finalized .panel-tag{background:#e2f2dc;color:#1d5438;border:1px solid #a9d0a1}
+
+    .svg-wrap{padding:16px 18px 14px;background:radial-gradient(#e7ede4 .8px,transparent .8px);background-size:16px 16px;flex:1 1 auto;overflow-x:auto}
+    .arch-svg{display:block;width:100%;min-width:520px;height:auto;overflow:visible}
+    .arch-svg text{font-family:var(--sans);dominant-baseline:alphabetic;pointer-events:none}
+    .stage-group{transition:filter .15s ease}
+    .stage-group.is-hovered .dg-sec{stroke-width:2.3;filter:drop-shadow(0 4px 10px rgba(24,65,47,.12))}
+
+    /* SVG styles */
+    .dg-sec{stroke-width:1.35;transition:stroke-width .15s}
+    .dg-sec-base{fill:#f6f8fa;stroke:#d5dde5}
+    .dg-sec-audio{fill:#f1f7fc;stroke:#c8dced}
+    .dg-sec-enc{fill:#f1f5fe;stroke:#cddcf5}
+    .dg-sec-pre{fill:#fffcf1;stroke:#e8d9a8}
+    .dg-sec-core{fill:#edf7ea;stroke:#b9dab3}
+    .dg-sec-coda{fill:#fff7f3;stroke:#e9cfc3}
+    .dg-sec-label{font-size:10px;font-weight:800;letter-spacing:.045em;fill:#435c50}
+    .dg-sec-label-base{fill:#5a6975}
+
+    .dg-node{stroke-width:1.2}
+    .dg-keep{fill:#ffffff;stroke:#cfd8d2}
+    .dg-base-node{fill:#ffffff;stroke:#d3dbe2}
+    .dg-mod{fill:#fffaf0;stroke:#e2be79}
+    .dg-add{fill:#eef8ea;stroke:#8ec288}
+    .dg-del{fill:#fdf2f2;stroke:#df9f9f;stroke-dasharray:4 3}
+    .dg-ghost{fill:#f7f9fa;stroke:#cdd6de;stroke-dasharray:4 3}
+    .dg-mem{fill:#f3effb;stroke:#c9bae6}
+    .dg-out{fill:#f5f9f4;stroke:#bdd2bc}
+
+    .dg-txt{font-size:10.5px;font-weight:650;fill:#22332a}
+    .dg-txt-muted{font-size:10.5px;font-weight:600;fill:#677680}
+    .dg-txt-del{font-size:10.5px;font-weight:700;fill:#963636}
+    .dg-sub{font-size:9.3px;font-weight:600;fill:#56675e}
+    .dg-sub-del{font-size:9.3px;font-weight:600;fill:#a44d4d}
+    .dg-tiny{font-size:9px;font-weight:750;fill:#64786b}
+
+    .dg-badge-keep{fill:#eef2f5;stroke:#c9d3dc;stroke-width:1}
+    .dg-badge-mod{fill:#ffefd1;stroke:#ddb462;stroke-width:1}
+    .dg-badge-add{fill:#dbf0d4;stroke:#83b97b;stroke-width:1}
+    .dg-badge-del{fill:#fce4e4;stroke:#db9797;stroke-width:1}
+    .dg-badge-txt{font-size:8.4px;font-weight:800;letter-spacing:.02em}
+    .dg-btxt-keep{fill:#4b5c6b}
+    .dg-btxt-mod{fill:#895211}
+    .dg-btxt-add{fill:#1e5a3b}
+    .dg-btxt-del{fill:#973030}
+
+    .dg-flow{fill:none;stroke:#7ea085;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+    .dg-flow-base{fill:none;stroke:#97a5b1;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+    .dg-aux{fill:none;stroke:#8d9ec4;stroke-width:1.5;stroke-dasharray:4 3;stroke-linejoin:round;stroke-linecap:round}
+    .dg-loop{fill:none;stroke:#388557;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+
+    .panel-foot{padding:13px 20px;border-top:1px solid #ebf0e8;background:#fafcf9;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:#4f6056}
+    .arch-panel.baseline .panel-foot{background:#f7f9fa;color:#5a6974}
+    .panel-foot strong{color:#1c3d2d}
+    .arch-panel.baseline .panel-foot strong{color:#354653}
+
+    /* Section cards below */
+    .section-card{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:24px}
+    .section-head{padding:19px 24px;border-bottom:1px solid #ecf0ea;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+    .section-head h2{margin:0;font-size:16.5px;letter-spacing:-.035em}
+    .section-head p{margin:3px 0 0;font-size:11.5px;color:#68776e}
+    .section-body{padding:20px 24px 24px}
+
+    /* 52L Layer Map Strip */
+    .layer-map{display:grid;gap:12px}
+    .layer-stage{border:1px solid #e3eae0;border-radius:12px;padding:12px 14px;background:#fbfdfb}
+    .layer-stage-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+    .layer-stage-head strong{font-size:12.5px;color:#1c412f}
+    .layer-stage-head span{font-size:11px;color:#627368}
+    .layer-cells{display:flex;flex-wrap:wrap;gap:5px}
+    .lcell{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;padding:5px 7px;border-radius:8px;border:1px solid;font-family:var(--mono)}
+    .lcell b{font-size:9px;font-weight:800;opacity:.75}
+    .lcell span{font-size:10px;font-weight:800;margin-top:1px}
+    .lcell-m{background:#f3f6f9;border-color:#cbd5df;color:#3d5061}
+    .lcell-e{background:#f8faf7;border-color:#d4dfd0;color:#44594a}
+    .lcell-le{background:#eef8ea;border-color:#93c48c;color:#1d593a}
+    .lcell-swa{background:#fff8e8;border-color:#e3be76;color:#8a5313}
+    .lcell-csa{background:#f2edfb;border-color:#bda8e5;color:#4e3483}
+    .lcell-read{background:#18412f;border-color:#18412f;color:#e5f4d8;min-width:110px}
+    .layer-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:11px;color:#5a6b61}
+    .layer-legend i{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1.5px;margin-right:5px;border:1px solid}
+
+    /* Diff Matrix Table */
+    .table-scroll{width:100%;overflow-x:auto;border:1px solid #e2e9df;border-radius:12px}
+    table.diff-table{width:100%;min-width:860px;border-collapse:separate;border-spacing:0;font-size:12px;text-align:left}
+    .diff-table thead th{background:#f4f8f2;color:#355140;font-weight:800;padding:12px 14px;border-bottom:1px solid #dfe7dc;border-right:1px solid #e8eee5;font-size:11.5px}
+    .diff-table thead th:last-child,.diff-table tbody td:last-child{border-right:0}
+    .diff-table tbody td{padding:11px 14px;border-bottom:1px solid #edf2ea;border-right:1px solid #eef2ec;vertical-align:top;line-height:1.5;color:#304138}
+    .diff-table tbody tr:last-child td{border-bottom:0}
+    .diff-table tbody tr.is-highlighted{background:#f4fbf1}
+    .diff-table td.col-dim{width:16%;font-weight:750;color:#1d3b2c;background:#fcfdfb}
+    .diff-table td.col-status{width:8%;text-align:center}
+    .diff-table td.col-old{width:24%;color:#5d6c75;background:#fafbfc}
+    .diff-table td.col-new{width:28%;color:#193e2c;background:#f8fcf6}
+    .diff-table td.col-why{width:24%;color:#4c5d54}
+    .diff-table code{font:650 11px var(--mono);background:#edf3eb;color:#1e4d35;padding:1px 5px;border-radius:5px}
+    .diff-table td.col-old code{background:#edf1f4;color:#485966}
+
+    /* CPT Roadmap Grid */
+    .phase-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+    .phase-card{border:1px solid #dfe8dc;border-radius:13px;padding:14px 15px;background:#fbfdfb;display:flex;flex-direction:column;gap:8px}
+    .phase-step{font:800 10px var(--mono);color:#2d6a4c;letter-spacing:.05em;text-transform:uppercase}
+    .phase-card h3{margin:0;font-size:13px;line-height:1.3;letter-spacing:-.025em;color:#183a2a}
+    .phase-vram{display:inline-block;font:700 10.5px var(--mono);background:#eaf5e6;border:1px solid #bddab6;color:#1f583a;padding:4px 8px;border-radius:7px;align-self:flex-start}
+    .phase-card p{margin:0;font-size:11.5px;color:#4f6056;line-height:1.5}
+    .phase-meta{margin-top:auto;padding-top:8px;border-top:1px dashed #dde7d9;font-size:10.5px;color:#5e7064}
+    .phase-meta b{color:#214935}
+
+    .callout-row{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;margin-top:16px}
+    .callout{border:1px solid #dce6d8;border-radius:12px;padding:14px 16px;background:#f9fcf8;font-size:11.5px;line-height:1.6;color:#47584e}
+    .callout strong{color:#1a402d}
+    .callout-title{font-size:12px;font-weight:800;color:#1b4531;margin-bottom:5px;display:flex;align-items:center;gap:7px}
+    .callout code{font:650 10.5px var(--mono);background:#eaf3e7;color:#1e4d35;padding:1px 5px;border-radius:5px}
+
+    footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:11.5px;color:#6c7a71}
+    .ref-links{display:flex;flex-wrap:wrap;gap:8px 14px}
+    .ref-links a{text-decoration:none;color:#35694b;font-weight:650}
+    .ref-links a:hover{text-decoration:underline}
+
+    @media(max-width:1360px){
+      .kpi-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+      .phase-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    }
+    @media(max-width:1120px){
+      .compare-grid{grid-template-columns:1fr}
+      .callout-row{grid-template-columns:1fr}
+    }
+    @media(max-width:760px){
+      .kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .phase-grid{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M5 6h6v6H5zM13 12h6v6h-6zM11 9h4v3M9 12v4h4" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </div>
+      <span>Streaming CED-Loop ASR</span>
+      <span class="brand-badge">Finalized Spec</span>
+    </div>
+    <nav class="top-links" aria-label="관련 문서 이동">
+      <a class="top-link" href="docs/architecture-anatomy.html">스트리밍 도식 ↗</a>
+      <a class="top-link" href="reference/architecture/index.html">참고 Playground ↗</a>
+      <a class="top-link primary" href="docs/architecture.md">전체 스펙 문서 →</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="eyebrow">Finalized Architecture · NVIDIA-Nemotron-3.5-Transcribe-30B-A4B → Streaming CED-Loop ASR</div>
+      <h1>기존 구조 vs. 확정 Streaming CED-Loop ASR</h1>
+      <p>
+        <strong>NVIDIA-Nemotron-3.5-Transcribe-30B-A4B (52L, d=2688)</strong>의 40개 언어 사전학습 지식,
+        <strong>23/23 Mamba-2</strong>, <strong>6/6 GQA (32Q/2KV NoPE)</strong>, <strong>relu2 top-6 + 1 Shared</strong>,
+        <strong>기존 ChatML 3토큰 (<code>&lt;|im_start|&gt;</code>, <code>&lt;|im_end|&gt;</code>, <code>&lt;|endoftext|&gt;</code>)</strong>은 100% 계승하고,
+        <strong>Chunk-Causal 스트리밍 · CED (L01–19 / L20–52) · Per-Layer CSA2-GQA · 2-Pass Message Loop · Block AttnRes (L23–L52 + Post-L52) · Full-LatentMoE (23/23층 전체 Rank-672 SVD)</strong>로
+        확정한 최종 아키텍처와 기존 구조의 차이를 좌·우로 직접 비교합니다.
+      </p>
+    </section>
+
+    <section class="kpi-strip" aria-label="기존 대비 확정 아키텍처 핵심 지표 변화">
+      <div class="kpi">
+        <div class="kpi-label">텍스트 유효 깊이</div>
+        <div class="kpi-diff"><span class="kpi-old">52L</span><span class="kpi-arrow">→</span><span class="kpi-new">66L (1.27×)</span></div>
+        <div class="kpi-sub">Decoder L20–52: 33L → 47L (1.42×)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">오디오 백본 깊이</div>
+        <div class="kpi-diff"><span class="kpi-old">52L (100%)</span><span class="kpi-arrow">→</span><span class="kpi-new">19L (36.5%)</span></div>
+        <div class="kpi-sub">480ms 상각 63.8% · 800ms 52.9% · 160ms 118.3%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">저장 · 텍스트 활성 파라미터</div>
+        <div class="kpi-diff"><span class="kpi-old">34.0B · 3.7B</span><span class="kpi-arrow">→</span><span class="kpi-new">11.9B · 3.3B</span></div>
+        <div class="kpi-sub">Full-LatentMoE 23/23층 SVD (66L인데 기존 52L보다 −9% 가벼움)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">저장 용량 (Mixed NVFP4)</div>
+        <div class="kpi-diff"><span class="kpi-old">~22 GB</span><span class="kpi-arrow">→</span><span class="kpi-new">~9.1 GB</span></div>
+        <div class="kpi-sub">FP8 ~13 GB · 단일 12–16 GB GPU (Block D FP8 시 ~9.7 GB)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">1시간 Global KV (NVFP4)</div>
+        <div class="kpi-diff"><span class="kpi-old">O(T) 비압축</span><span class="kpi-arrow">→</span><span class="kpi-new">~22 MiB</span></div>
+        <div class="kpi-sub">4:1 H₁₉ · Per-Layer 4×512 + d_idx 128 (BF16 ~75 MiB)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">CPT 학습 &amp; VRAM</div>
+        <div class="kpi-diff"><span class="kpi-old">Non-CED 풀백본</span><span class="kpi-arrow">→</span><span class="kpi-new">2× B200 (Muon)</span></div>
+        <div class="kpi-sub">전 단계 FP32-Master Muon (92–151 GB/GPU · BF16-SR 불필요)</div>
+      </div>
+    </section>
+
+    <div class="legend-bar" aria-label="변경 범례">
+      <div class="legend-title">좌·우 동일 높이(Stage 0–4)로 정렬된 구조 비교 · 블록에 마우스를 올리면 대응 단계가 동시 강조됩니다</div>
+      <div class="legend-items">
+        <span><span class="pill pill-keep">계승</span> 사전학습 가중치 100% 유지</span>
+        <span><span class="pill pill-mod">변경</span> 마스크 · 분할 · 압축 · SVD 업사이클</span>
+        <span><span class="pill pill-add">신규</span> 새로 추가된 모듈 · 경로</span>
+        <span><span class="pill pill-del">제거</span> 기존 구조에서 삭제</span>
+      </div>
+    </div>
+
+    <section class="compare-grid" aria-label="기존 구조와 확정 구조 좌우 비교">
+      <!-- LEFT: BASELINE -->
+      <article class="arch-panel baseline" aria-labelledby="left-title">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">BEFORE · BASELINE ARCHITECTURE</div>
+            <h2 id="left-title">기존 구조: NVIDIA-Nemotron-3.5-Transcribe-30B-A4B</h2>
+            <div class="panel-sub">오프라인 비인과 오디오 인코더 + 52L 단일 패스 Decoder-Only 하이브리드 백본</div>
+          </div>
+          <span class="panel-tag">52L · Offline · ~34.0B</span>
+        </div>
+        <div class="svg-wrap" id="svg-baseline"></div>
+        <div class="panel-foot">
+          <span><strong>깊이:</strong> 오디오 52L / 텍스트 52L (1-Pass)</span>
+          <span><strong>시퀀스:</strong> 23 Mamba-2 + 6 Full GQA</span>
+          <span><strong>제거 대상:</strong> Diarization · CTC · MTP</span>
+        </div>
+      </article>
+
+      <!-- RIGHT: FINALIZED -->
+      <article class="arch-panel finalized" aria-labelledby="right-title">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">AFTER · FINALIZED ARCHITECTURE</div>
+            <h2 id="right-title">확정 구조: Streaming CED-Loop ASR</h2>
+            <div class="panel-sub">Chunk-Causal + CED (L01–19 / L20–52) + Per-Layer CSA2-GQA + 2-Pass Loop + Block AttnRes + Full-LatentMoE (23/23)</div>
+          </div>
+          <span class="panel-tag">66L · Streaming · ~11.9B</span>
+        </div>
+        <div class="svg-wrap" id="svg-finalized"></div>
+        <div class="panel-foot">
+          <span><strong>깊이:</strong> 오디오 19L raw (63.8% 상각) / 텍스트 66L</span>
+          <span><strong>상태:</strong> 29 고정 Mamba-2 + 2 SWA(512) + 6 SWA(256)</span>
+          <span><strong>배포:</strong> Mixed NVFP4 ~9.1 GB (단일 12–16 GB GPU)</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- 52-Layer Split Map -->
+    <section class="section-card" aria-labelledby="layermap-title">
+      <div class="section-head">
+        <div>
+          <h2 id="layermap-title">확정 52층 백본 레이어 맵 (L01–L52 + Post-L52)</h2>
+          <p>원본 52층 패턴 <code>(MEMEM*E)×2 + MEMEM | *E | MEMEM*E | MEMEM*E | MEMEMEM*E | MEMEMEME</code>의 모든 층을 보존하며 23개 MoE 전체를 <code>LatentMoE (l=672)</code>로 업사이클했습니다.</p>
+        </div>
+      </div>
+      <div class="section-body">
+        <div class="layer-map" id="layer-map"></div>
+        <div class="layer-legend" aria-label="레이어 기호 범례">
+          <span><i style="background:#f3f6f9;border-color:#cbd5df"></i><strong>M</strong>: Mamba-2 (23/23층 100% 계승 · d_conv=4)</span>
+          <span><i style="background:#eef8ea;border-color:#93c48c"></i><strong>LatE</strong>: Full-LatentMoE (23/23층 전체 Rank-672 SVD · l=672, relu2, top-6 + 1 Shared)</span>
+          <span><i style="background:#fff8e8;border-color:#e3be76"></i><strong>SWA</strong>: Stage 1 GQA SWA (L06, L13 · W=512 · O(1))</span>
+          <span><i style="background:#f2edfb;border-color:#bda8e5"></i><strong>CSA2</strong>: Per-Layer CSA2-GQA (L20 Full / L27·34·43 Reindex·Reuse + Local SWA 256)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Diff Matrix Table -->
+    <section class="section-card" aria-labelledby="diff-title">
+      <div class="section-head">
+        <div>
+          <h2 id="diff-title">컴포넌트별 변경 내역 상세 비교 (기존 vs. 확정)</h2>
+          <p>모든 설계 결정 사항이 기존 체크포인트 대비 무엇을 유지하고, 변경하고, 추가·제거했는지 한눈에 정리합니다.</p>
+        </div>
+      </div>
+      <div class="section-body">
+        <div class="table-scroll">
+          <table class="diff-table">
+            <thead>
+              <tr>
+                <th scope="col">구성 요소</th>
+                <th scope="col">구분</th>
+                <th scope="col">기존 구조 (Nemotron-3.5-Transcribe)</th>
+                <th scope="col">확정 구조 (Streaming CED-Loop ASR)</th>
+                <th scope="col">변경 효과 · 확정 근거</th>
+              </tr>
+            </thead>
+            <tbody id="diff-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- CPT Roadmap & 2x B200 VRAM -->
+    <section class="section-card" aria-labelledby="cpt-title">
+      <div class="section-head">
+        <div>
+          <h2 id="cpt-title">확정 CPT 학습 로드맵 &amp; 2× B200 (180 GB) VRAM 예산</h2>
+          <p>CED-First 3단계(<code>1a → 1b → 1c</code>) + Streaming 적응(<code>Phase 2</code>) + Mixed NVFP4 QAD(<code>Phase 3</code>) · <code>Muon</code> Optimizer + 2-way FSDP</p>
+        </div>
+      </div>
+      <div class="section-body">
+        <div class="phase-grid">
+          <div class="phase-card">
+            <div class="phase-step">Phase 1a · 52L (1-Pass)</div>
+            <h3>Pure CED 전환 (무손실 CED-Teacher)</h3>
+            <span class="phase-vram">~151 GB/GPU (FP32 Muon)</span>
+            <p>Step 0부터 CED ON. 랜덤 초기화 0개로 <code>L27/34/43</code> K/V만 <code>H₁₉</code>에 연결. <code>L20–L52</code>만 학습해 무손실 <code>Pure-CED-52L</code> 확보 (<code>L01–19</code>는 원본 Teacher와 동일 · <code>BF16-SR</code> 시 ~109 GB).</p>
+            <div class="phase-meta"><b>Frozen:</b> Stage 0, Emb, L01–19, LM Head<br><b>목표:</b> 원본 Teacher KL + CE</div>
+          </div>
+          <div class="phase-card">
+            <div class="phase-step">Phase 1b · 52L (1-Pass)</div>
+            <h3>CSA2-GQA + Full-LatentMoE (23/23층)</h3>
+            <span class="phase-vram">~128 GB/GPU (FP32 Muon)</span>
+            <p>1a GQA 100% 계승 + 4:1 압축·<code>d_idx=128</code>·Local SWA(2KV) + <strong>23개 MoE 전체 Rank-672 SVD</strong>(<code>33B → 11.9B</code>). 2단계 커리큘럼(<code>≤12s/≤150f</code> → <code>≤30s/≤374f</code>).</p>
+            <div class="phase-meta"><b>Trainable:</b> L01–L52 전체 (~10.6B)<br><b>목표:</b> 3점 정렬(L19 + L35 + L44) + 원본 KL</div>
+          </div>
+          <div class="phase-card">
+            <div class="phase-step">Phase 1c · 66L (2-Pass)</div>
+            <h3>2-Pass Loop + Block AttnRes</h3>
+            <span class="phase-vram">~92 GB/GPU (FP32 Muon)</span>
+            <p>Rank-64 Zero-Init 컨트롤러 + <code>L23–L52</code> &amp; <code>Post-L52</code> Block AttnRes 활성화. 텍스트 토큰만 2-Pass 실행(활성 3–5× 절감), Step-0 연속성 유지.</p>
+            <div class="phase-meta"><b>Frozen:</b> Stage 0, L01–19, Coda 가중치, Emb/LM<br><b>목표:</b> Scale-Invariant RMS(x₃₆/x₄₅) 정렬 + KL</div>
+          </div>
+          <div class="phase-card">
+            <div class="phase-step">Phase 2 · 66L Streaming</div>
+            <h3>Chunk-Causal + Masked KL</h3>
+            <span class="phase-vram">~119 GB/GPU (FP32 Muon)</span>
+            <p>Chunk-Causal(480/160/800ms) + <code>L06/13 W=512</code> + 기존 ChatML 3토큰 + 5–10% Noisy Prefix. <code>&lt;|im_end|&gt;/&lt;|endoftext|&gt;</code> 타깃은 <code>Loss_KL=0</code>, 텍스트만 재정규화 KL.</p>
+            <div class="phase-meta"><b>Frozen:</b> Token Emb, LM Head(제어 2행 제외)<br><b>여유:</b> 11.2B 학습 → FP32 Muon 여유 (BF16-SR ~97 GB)</div>
+          </div>
+          <div class="phase-card">
+            <div class="phase-step">Phase 3 · Quantization</div>
+            <h3>Mixed-Precision NVFP4 QAD</h3>
+            <span class="phase-vram">~126 GB/GPU (FP32 Muon)</span>
+            <p>23개 <code>LatentMoE</code> <code>NVFP4</code>(0.5625 B/p) + Stage0/Attn/Mamba-2 <code>FP8</code> + Emb/LM <code>BF16</code> + 4층 Global KV <code>NVFP4</code> 캘리브레이션 → 단일 12–16 GB GPU 배포(~9.1 GB).</p>
+            <div class="phase-meta"><b>산출물:</b> Mixed NVFP4 ~9.1 GB (Block D FP8 시 ~9.7 GB)<br><b>KV 캐시:</b> 1시간 연속 ~22 MiB</div>
+          </div>
+        </div>
+
+        <div class="callout-row">
+          <div class="callout">
+            <div class="callout-title"><span class="pill pill-add">Blackwell 옵션</span> 네이티브 NVFP4 학습 가속 레시피 (arXiv:2509.25149)</div>
+            Phase 2(또는 1b–2)에서 Blackwell Transformer Engine(<code>NVTEGroupedTensor</code>)으로 <strong><code>L03–L44</code> LatentMoE GEMM</strong>에 NVFP4 적용 가능:
+            <strong>2D 16×16 가중치 스케일링</strong> · <strong>1D 1×16 활성/그래디언트 스케일링</strong> · <strong>Wgrad 입력 16×16 RHT</strong> · <strong>Backward 그래디언트 전용 하드웨어 SR</strong>(Forward RTNE).
+            단, <code>Stage 0</code>, <code>L01–L02</code>, <strong><code>Block D (L45–L52)</code></strong>, <code>Mamba-2</code> SSM 스캔, <code>CSA2-GQA</code> softmax/인덱서, 라우터, <code>Block AttnRes</code>, <code>Rank-64</code> 컨트롤러, <code>Emb/LM Head</code>는 <strong>BF16/FP8 유지</strong>하고, Phase 2 마지막 15–20% 구간은 <strong>BF16 Cooldown</strong> 후 Phase 3 QAD로 진입합니다.
+          </div>
+          <div class="callout">
+            <div class="callout-title"><span class="pill pill-mod">Full-LatentMoE 이점</span> 23/23층 전체 SVD 확정의 학습·배포 효과</div>
+            Phase 1b에서 23개 MoE 전체를 <code>l=672</code>로 압축(<code>~33.0B → ~11.9B</code>)하면서 원본 Teacher의 <code>L19</code> 출력을 <code>CED-Teacher L20–L44</code>에 직결해 <strong>L19·L35·L44 3점 정렬</strong>(중복 VRAM 0)로 SVD 오차를 복원합니다.
+            결과적으로 <strong>Phase 2–3까지 전 구간 <code>FP32-Master Muon</code></strong>으로 <code>2× B200</code>에 여유롭게 수용되며, 66L 2-Pass인데도 텍스트 활성 <strong>~3.3B</strong>(기존 52L <code>~3.7B</code>보다 경량), Mixed NVFP4 <strong>~9.1 GB</strong>로 단일 12–16 GB GPU 배포가 가능합니다.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div>확정 스펙 기준: <code>docs/architecture.md</code> · 외부 참고 문서는 <code>reference/architecture/</code>에 원본 보존</div>
+      <div class="ref-links">
+        <a href="docs/architecture.md">architecture.md ↗</a>
+        <a href="docs/architecture-anatomy.html">architecture-anatomy.html ↗</a>
+        <a href="reference/architecture/Nemotron-3.5-Super-VL.md">Nemotron 3.5 ↗</a>
+        <a href="reference/architecture/DeepSeek-V4.1-Flash.md">DeepSeek V4.1 ↗</a>
+        <a href="reference/architecture/Inkling-2-Mini.md">Inkling 2 Mini ↗</a>
+        <a href="reference/architecture/GLM-5.4.md">GLM-5.4 ↗</a>
+        <a href="https://arxiv.org/abs/2509.25149" target="_blank" rel="noopener noreferrer">NVFP4 Paper (2509.25149) ↗</a>
+      </div>
+    </footer>
+  </main>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    function createSVGBuilder(width, height, arrowColor) {
+      const stages = new Map();
+      let currentStage = 'common';
+      const ensure = key => {
+        if (!stages.has(key)) stages.set(key, { bg:[], wires:[], shapes:[], texts:[] });
+        return stages.get(key);
+      };
+      const api = {
+        stage(key) { currentStage = key; },
+        section(x, y, w, h, title, secKind, labelKind = '') {
+          const s = ensure(currentStage);
+          s.bg.push(`<rect class="dg-sec dg-sec-${secKind}" x="${x}" y="${y}" width="${w}" height="${h}" rx="12"/>`);
+          s.texts.push(`<text class="dg-sec-label ${labelKind}" x="${x + 13}" y="${y + 19}" text-anchor="start">${esc(title)}</text>`);
+        },
+        node(x, y, w, h, lines, kind = 'keep', badge = null) {
+          const s = ensure(currentStage);
+          s.shapes.push(`<rect class="dg-node dg-${kind}" x="${x}" y="${y}" width="${w}" height="${h}" rx="7"/>`);
+          const arr = Array.isArray(lines) ? lines : [lines];
+          const isDel = kind === 'del';
+          const isGhost = kind === 'ghost';
+          const lineStep = arr.length >= 4 ? 12.2 : 13.2;
+          const totalH = (arr.length - 1) * lineStep;
+          const startY = y + h / 2 - totalH / 2 + 3.4;
+          arr.forEach((ln, idx) => {
+            const cls = idx === 0
+              ? (isDel ? 'dg-txt-del' : isGhost ? 'dg-txt-muted' : 'dg-txt')
+              : (isDel ? 'dg-sub-del' : 'dg-sub');
+            s.texts.push(`<text class="${cls}" x="${x + w / 2}" y="${startY + idx * lineStep}" text-anchor="middle">${esc(ln)}</text>`);
+          });
+          if (badge) {
+            const bw = badge.text.length * 9 + 14;
+            const bx = x + w - bw - 5;
+            const by = y - 7;
+            s.shapes.push(`<rect class="dg-badge-${badge.kind}" x="${bx}" y="${by}" width="${bw}" height="15" rx="7.5"/>`);
+            s.texts.push(`<text class="dg-badge-txt dg-btxt-${badge.kind}" x="${bx + bw / 2}" y="${by + 10.3}" text-anchor="middle">${esc(badge.text)}</text>`);
+          }
+        },
+        path(d, cls = 'flow', marker = 'flow') {
+          const s = ensure(currentStage);
+          const m = marker ? ` marker-end="url(#arr-${marker})"` : '';
+          s.wires.push(`<path class="dg-${cls}" d="${d}"${m}/>`);
+        },
+        line(x1, y1, x2, y2, cls = 'flow', marker = 'flow') {
+          api.path(`M ${x1} ${y1} L ${x2} ${y2}`, cls, marker);
+        },
+        caption(x, y, text, anchor = 'middle') {
+          const s = ensure(currentStage);
+          s.texts.push(`<text class="dg-tiny" x="${x}" y="${y}" text-anchor="${anchor}">${esc(text)}</text>`);
+        },
+        render(ariaLabel) {
+          const defs = `<defs>
+            <marker id="arr-flow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 8 4 L 0 8 Z" fill="${arrowColor}"/></marker>
+            <marker id="arr-base" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 8 4 L 0 8 Z" fill="#97a5b1"/></marker>
+            <marker id="arr-aux" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 8 4 L 0 8 Z" fill="#8d9ec4"/></marker>
+            <marker id="arr-loop" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 8 4 L 0 8 Z" fill="#388557"/></marker>
+          </defs>`;
+          const groups = [...stages.entries()].map(([key, s]) =>
+            `<g class="stage-group" data-stage="${key}">${s.bg.join('')}${s.wires.join('')}${s.shapes.join('')}${s.texts.join('')}</g>`
+          ).join('');
+          return `<svg class="arch-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(ariaLabel)}" xmlns="http://www.w3.org/2000/svg">${defs}${groups}</svg>`;
+        }
+      };
+      return api;
+    }
+
+    // Shared vertical coordinates for 1:1 Left-Right stage alignment
+    const W = 600, H = 1118;
+    const S0 = { y: 14, h: 152 };
+    const S1 = { y: 190, h: 204 };
+    const S2 = { y: 418, h: 138 };
+    const S3 = { y: 580, h: 270 };
+    const S4 = { y: 874, h: 230 };
+
+    // 1. LEFT SVG: BASELINE (Nemotron-3.5-Transcribe-30B-A4B)
+    function buildBaselineSVG() {
+      const g = createSVGBuilder(W, H, '#97a5b1');
+
+      // Stage 0
+      g.stage('s0');
+      g.section(14, S0.y, W - 28, S0.h, 'STAGE 0 · OFFLINE AUDIO ENCODER & STREAM', 'base', 'dg-sec-label-base');
+      g.node(28, S0.y + 30, 148, 46, ['16 kHz Full Audio', '128-Mel · 8× Stack'], 'base-node');
+      g.node(194, S0.y + 30, 212, 46, ['32L Bidirectional ASR Enc', 'd=1280 · Full Offline RoPE'], 'base-node');
+      g.node(424, S0.y + 30, 148, 46, ['Linear Connector', '1280 → 2688'], 'base-node');
+      g.line(176, S0.y + 53, 194, S0.y + 53, 'flow-base', 'base');
+      g.line(406, S0.y + 53, 424, S0.y + 53, 'flow-base', 'base');
+      g.node(28, S0.y + 94, 240, 44, ['Diarization + CTC Head', '화자 분리 커널 · CTC 보조 헤드'], 'del', {text:'제거', kind:'del'});
+      g.node(284, S0.y + 94, 288, 44, ['Offline [ALL AUDIO] → [ALL TEXT]', '발화 종료 후 일괄 인코딩 · 스트리밍 미지원'], 'base-node');
+      g.line(498, S0.y + 76, 498, S0.y + 94, 'flow-base', 'base');
+      g.line(300, S0.y + S0.h, 300, S1.y, 'flow-base', 'base');
+
+      // Stage 1 (L01-L19)
+      g.stage('s1');
+      g.section(14, S1.y, W - 28, S1.h, 'L01–L19 · LOWER BACKBONE (19L · NO CED SPLIT)', 'base', 'dg-sec-label-base');
+      g.node(28, S1.y + 30, W - 56, 42, ['9× Mamba-2 (d_conv=4) · 8× Standard relu2 MoE (top-6 + 1 Shared)', '오디오·텍스트 동일하게 통과'], 'base-node');
+      g.node(28, S1.y + 84, W - 56, 42, ['2× Full Causal GQA (L06, L13 · 32Q/2KV NoPE)', '슬라이딩 윈도우 없음 → 긴 오디오에서 KV O(T) 무한 증가'], 'base-node');
+      g.node(28, S1.y + 138, W - 56, 48, ['모든 오디오 프레임 + 텍스트가 L20–L52 전체 계속 통과', '오디오 백본 깊이 52/52층 (100%) · 프레임당 활성 ~3.9B'], 'base-node');
+      g.line(300, S1.y + 72, 300, S1.y + 84, 'flow-base', 'base');
+      g.line(300, S1.y + 126, 300, S1.y + 138, 'flow-base', 'base');
+      g.line(300, S1.y + S1.h, 300, S2.y, 'flow-base', 'base');
+      g.caption(310, S1.y + S1.h + 15, '전체 오디오 + 텍스트 통과 (100%)', 'start');
+
+      // Stage 2 (L20-L21)
+      g.stage('s2');
+      g.section(14, S2.y, W - 28, S2.h, 'L20–L21 · STANDARD MID LAYERS (ALL TOKENS)', 'base', 'dg-sec-label-base');
+      g.node(28, S2.y + 30, W - 56, 44, ['L20 · Dense Full GQA (32Q/2KV · NoPE · 비압축)', '4:1 압축 없음 · Sparse Indexer 없음 · 별도 Local SWA 없음'], 'base-node');
+      g.node(28, S2.y + 86, W - 56, 38, ['L21 · Standard relu2 MoE (top-6 + 1 Shared) → Residual h₂₁', '표준 Add + Pre-RMSNorm 잔차 스트림'], 'base-node');
+      g.line(300, S2.y + 74, 300, S2.y + 86, 'flow-base', 'base');
+      g.line(300, S2.y + S2.h, 300, S3.y, 'flow-base', 'base');
+
+      // Stage 3 (L22-L35)
+      g.stage('s3');
+      g.section(14, S3.y, W - 28, S3.h, 'L22–L35 · MIDDLE 14 LAYERS (1× PASS · NO LOOP)', 'base', 'dg-sec-label-base');
+      g.node(28, S3.y + 32, W - 56, 62, [
+        'L22–L28 (7L) · 1-Pass Serial Execution',
+        '3× Mamba-2 · 3× Standard MoE (d=2688, 비압축)',
+        'L27 Dense Full GQA (K/V from H₂₆) · 표준 잔차 연결'
+      ], 'base-node');
+      g.node(28, S3.y + 110, W - 56, 62, [
+        'L29–L35 (7L) · 1-Pass Serial Execution',
+        '3× Mamba-2 · 3× Standard MoE (d=2688, 비압축)',
+        'L34 Dense Full GQA (K/V from H₃₃) · 표준 잔차 연결'
+      ], 'base-node');
+      g.node(28, S3.y + 190, W - 56, 62, [
+        '반복 실행 없음 (1-Pass 52L 고정)',
+        'Cross-Loop Message 없음 · Block Attention Residuals 없음',
+        '텍스트 유효 깊이 52L (1.00×) · 디코더 33L (1.00×)'
+      ], 'ghost');
+      g.line(300, S3.y + 94, 300, S3.y + 110, 'flow-base', 'base');
+      g.line(300, S3.y + S3.h, 300, S4.y, 'flow-base', 'base');
+
+      // Stage 4 (L36-L52 & Output)
+      g.stage('s4');
+      g.section(14, S4.y, W - 28, S4.h, 'L36–L52 · UPPER 17 LAYERS & OUTPUT (52L)', 'base', 'dg-sec-label-base');
+      g.node(28, S4.y + 30, W - 56, 46, [
+        'L36–L44 (9L) · 4× Mamba-2 · 4× Standard MoE',
+        'L43 Dense Full GQA (K/V from H₄₂ · 비압축)'
+      ], 'base-node');
+      g.node(28, S4.y + 88, W - 56, 42, [
+        'L45–L52 (8L) · 4× Mamba-2 · 4× Standard MoE',
+        '단일 누적 잔차 h₅₂ → Final RMSNorm (Post-L52 Read 없음)'
+      ], 'base-node');
+      g.node(28, S4.y + 148, 336, 62, [
+        'Untied 40-Language LM Head (~0.35B)',
+        '오프라인 전체 전사 토큰 출력',
+        '~34.0B 총 파라미터 · Mixed NVFP4 ~22 GB'
+      ], 'base-node');
+      g.node(378, S4.y + 148, 194, 62, [
+        'MTP Speculative Heads',
+        '다중 토큰 예측 보조 헤드',
+        '확정 모델에서 완전 삭제'
+      ], 'del', {text:'제거', kind:'del'});
+      g.line(300, S4.y + 76, 300, S4.y + 88, 'flow-base', 'base');
+      g.line(196, S4.y + 130, 196, S4.y + 148, 'flow-base', 'base');
+      g.line(475, S4.y + 130, 475, S4.y + 148, 'flow-base', 'base');
+
+      return g.render('기존 NVIDIA-Nemotron-3.5-Transcribe-30B-A4B 아키텍처 구조도');
+    }
+
+    // 2. RIGHT SVG: FINALIZED (Streaming CED-Loop ASR)
+    function buildFinalizedSVG() {
+      const g = createSVGBuilder(W, H, '#62976e');
+
+      // Stage 0
+      g.stage('s0');
+      g.section(14, S0.y, W - 28, S0.h, 'STAGE 0 · CHUNK-CAUSAL AUDIO FRONTEND & 4k STREAM', 'audio');
+      g.node(28, S0.y + 30, 142, 46, ['16 kHz Streaming', '128-Mel · 8× (80ms)'], 'keep', {text:'계승', kind:'keep'});
+      g.node(186, S0.y + 30, 224, 46, ['32L Chunk-Causal ASR Enc', 'Shift-Rel RoPE · Fixed Left KV'], 'mod', {text:'변경', kind:'mod'});
+      g.node(426, S0.y + 30, 146, 46, ['Linear 1280→2688', 'Diarization·CTC 제거'], 'keep', {text:'제거반영', kind:'del'});
+      g.line(170, S0.y + 53, 186, S0.y + 53);
+      g.line(410, S0.y + 53, 426, S0.y + 53);
+      g.node(28, S0.y + 94, W - 56, 44, [
+        '4k-Aligned Interleaved Stream · 기존 ChatML 3토큰 (신규 ID 0개)',
+        '[<|im_start|>, a₁..a₄ₖ₋₂, <|im_end|>] · [t₁..tₘ, <|im_end|>(1–4)] · <|endoftext|> · Append-Only'
+      ], 'mod', {text:'변경', kind:'mod'});
+      g.line(499, S0.y + 76, 499, S0.y + 94);
+      g.line(300, S0.y + S0.h, 300, S1.y);
+
+      // Stage 1 (L01-L19)
+      g.stage('s1');
+      g.section(14, S1.y, W - 28, S1.h, 'STAGE 1 · CAUSAL ENCODER (L01–L19 · 19L · CED SPLIT)', 'enc');
+      g.node(28, S1.y + 30, W - 56, 42, ['9× Mamba-2 (100% 계승 · d_conv=4) · 8× LatentMoE (l=672 SVD)', '단일 Mamba-2 커널 · Stage 1 MoE도 Rank-672 SVD 압축 (~1.5B raw)'], 'mod', {text:'변경', kind:'mod'});
+      g.node(28, S1.y + 84, W - 56, 42, ['2× SWA GQA (L06, L13 · 32Q/2KV · W=512)', '다시간 연속 스트리밍에서도 Stage 1 메모리 엄격한 O(1) 고정'], 'mod', {text:'변경', kind:'mod'});
+      g.node(28, S1.y + 138, 274, 48, ['Unified H₁₉ · 오디오 L19 종료', '36.5% raw (63.8% 480ms 상각)', 'audio-end <|im_end|> & t₁..tₘ만 진입'], 'mod', {text:'변경', kind:'mod'});
+      g.node(314, S1.y + 138, 258, 48, ['4:1 H₁₉ → Per-Layer Global KV', '4층×512 (2KV×128) + d_idx=128', '1시간 NVFP4 ~22 MiB (BF16 ~75 MiB)'], 'add', {text:'신규', kind:'add'});
+      g.line(300, S1.y + 72, 300, S1.y + 84);
+      g.line(165, S1.y + 126, 165, S1.y + 138);
+      g.line(302, S1.y + 162, 314, S1.y + 162, 'aux', 'aux');
+      // Inter-stage clean arrows in the 24px gap between Stage 1 and Stage 2
+      g.line(165, S1.y + S1.h, 165, S2.y);
+      g.caption(175, S1.y + S1.h + 15, 'Trigger: <|im_end|> & t₁..tₘ', 'start');
+      g.line(443, S1.y + S1.h, 443, S2.y, 'aux', 'aux');
+      g.caption(453, S1.y + S1.h + 15, '4:1 KV + H₁₉ SWA', 'start');
+
+      // Stage 2 (L20-L21)
+      g.stage('s2');
+      g.section(14, S2.y, W - 28, S2.h, 'STAGE 2 · DECODER PRELUDE (L20–L21 · 1× PASS · GATEWAY)', 'pre');
+      g.node(28, S2.y + 30, 310, 44, ['L20 · CSA2-GQA [Full] · 32Q/2KV NoPE (계승)', '유일한 O(T) 스캔 → 공유 후보 풀 & d_idx 생성'], 'mod', {text:'변경', kind:'mod'});
+      g.node(348, S2.y + 30, 224, 44, ['L20 · Local SWA (W=256 · 2KV)', 'ALiBi · 비압축 H₁₉ 최근 경계 보완'], 'add', {text:'신규', kind:'add'});
+      g.node(28, S2.y + 86, W - 56, 38, ['L21 · LatentMoE (l=672 SVD, relu2, top-6) → Prelude 앵커 v₀', 'Block 0 기준 상태 생성 (Pass 1 & Pass 2 시작점)'], 'mod', {text:'변경', kind:'mod'});
+      g.line(183, S2.y + 74, 183, S2.y + 86);
+      g.line(460, S2.y + 74, 460, S2.y + 86);
+      g.line(364, S2.y + S2.h, 364, S3.y);
+      g.caption(374, S2.y + S2.h + 15, 'Prelude 앵커 v₀', 'start');
+
+      // Stage 3 (L22-L35 · 2-Pass Loop Core)
+      g.stage('s3');
+      g.section(14, S3.y, W - 28, S3.h, 'STAGE 3 · DECODER LOOP CORE (L22–L35 · 14L × 2 PASSES)', 'core');
+      // Block AttnRes rail on left inside Stage 3
+      g.node(26, S3.y + 32, 130, 220, [
+        'Block AttnRes',
+        'L23–L52 + Post-L52',
+        'Key-Only RMSNorm',
+        'Deltas: v₀, v_{p,A},',
+        'v_{p,B}, v_C, v_D',
+        'Entry omits partial_b',
+        'Peak 5 live vectors'
+      ], 'mem', {text:'신규', kind:'add'});
+      // Block A
+      g.node(172, S3.y + 32, 384, 62, [
+        'Block A (L22–L28 · 7L) · L22 starts from v₀',
+        '3× Mamba-2 (계승) · 3× LatentMoE (l=672 SVD, relu2)',
+        'L27 CSA2-GQA [Reindex P1·P2] + SWA(256) → delta v_{p,A}'
+      ], 'mod', {text:'변경', kind:'mod'});
+      // Block B
+      g.node(172, S3.y + 110, 384, 62, [
+        'Block B (L29–L35 · 7L) · L29 omits partial_B',
+        '3× Mamba-2 (계승) · 3× LatentMoE (l=672 SVD, relu2)',
+        'L34 CSA2-GQA [P1 Reindex/P2 Reuse] + SWA(256) → delta v_{p,B}'
+      ], 'mod', {text:'변경', kind:'mod'});
+      // Pass 2 Controller
+      g.node(172, S3.y + 190, 384, 62, [
+        'Pass 2 Restart from v₀ + Cross-Loop Messages',
+        'Core (L22–35) reads (v₁,A, v₁,B) · Rank-64 Zero-Init Ctrl',
+        '별도 Pass 2 Mamba-2 상태 (Core 12상태) · 가중치 VRAM +1–2%'
+      ], 'add', {text:'신규', kind:'add'});
+      // Wires inside Stage 3
+      g.line(364, S3.y + 94, 364, S3.y + 110);
+      g.line(364, S3.y + 172, 364, S3.y + 190);
+      // AttnRes horizontal taps into Block A & B
+      g.line(156, S3.y + 63, 172, S3.y + 63, 'aux', 'aux');
+      g.line(156, S3.y + 141, 172, S3.y + 141, 'aux', 'aux');
+      // Pass 2 loop-back green arrow on right margin
+      g.path(`M 556 ${S3.y + 221} L 574 ${S3.y + 221} L 574 ${S3.y + 63} L 556 ${S3.y + 63}`, 'loop', 'loop');
+      // Output from Stage 3 down to Stage 4
+      g.line(364, S3.y + S3.h, 364, S4.y);
+      g.caption(374, S3.y + S3.h + 15, 'Pass 2 (v₀, v₂,A, v₂,B) → Coda', 'start');
+
+      // Stage 4 (L36-L52 & Output)
+      g.stage('s4');
+      g.section(14, S4.y, W - 28, S4.h, 'STAGE 4 · DECODER CODA (L36–L52 · 17L) & OUTPUT (66L)', 'coda');
+      // Left-margin Block AttnRes rail routed cleanly outside Stage 4 boxes into Block C, Block D, and Post-L52
+      g.path(`M 26 ${S3.y + 230} L 6 ${S3.y + 230} L 6 ${S4.y + 157} L 28 ${S4.y + 157}`, 'aux', 'aux');
+      g.line(6, S4.y + 53, 28, S4.y + 53, 'aux', 'aux');
+      g.line(6, S4.y + 109, 28, S4.y + 109, 'aux', 'aux');
+      g.node(28, S4.y + 30, W - 56, 46, [
+        'Block C (L36–L44 · 9L) · 4× Mamba-2 (계승) · 4× LatentMoE (l=672)',
+        'L43 CSA2-GQA [Reindex]+SWA (최종 오디오 그라운딩) → delta v_C'
+      ], 'mod', {text:'변경', kind:'mod'});
+      g.node(28, S4.y + 88, W - 56, 42, [
+        'Block D (L45–L52 · 8L) · 4× Mamba-2 (계승) · 4× LatentMoE (l=672)',
+        '출력 공간 정제 (NVFP4 학습 시 BF16/FP8 보호) → delta v_D'
+      ], 'mod', {text:'변경', kind:'mod'});
+      g.node(28, S4.y + 142, W - 56, 30, [
+        'Post-L52 Block AttnRes Read (q_out): [v₀, v₂,A, v₂,B, v_C, v_D] → Final RMSNorm'
+      ], 'add', {text:'신규', kind:'add'});
+      g.node(28, S4.y + 182, W - 56, 34, [
+        'Untied 40-Language LM Head (~0.35B · 계승 · MTP 제거) → Transcript + <|im_end|>/<|endoftext|>'
+      ], 'out', {text:'계승', kind:'keep'});
+      g.line(300, S4.y + 76, 300, S4.y + 88);
+      g.line(300, S4.y + 130, 300, S4.y + 142);
+      g.line(300, S4.y + 172, 300, S4.y + 182);
+
+      return g.render('확정 Streaming CED-Loop ASR 아키텍처 구조도');
+    }
+
+    document.getElementById('svg-baseline').innerHTML = buildBaselineSVG();
+    document.getElementById('svg-finalized').innerHTML = buildFinalizedSVG();
+
+    // 3. 52-Layer Split Map
+    const layerStages = [
+      {
+        stage:'s1',
+        title:'Stage 1 · Causal Encoder (L01–L19 · 19L · 1× Pass)',
+        meta:'9M · 8 LatE (l=672 SVD) · 2* SWA(W=512) · 오디오 프레임 L19 종료 (36.5%)',
+        cells:[
+          ['L01','M','m'],['L02','LatE','le'],['L03','M','m'],['L04','LatE','le'],['L05','M','m'],['L06','SWA','swa'],['L07','LatE','le'],
+          ['L08','M','m'],['L09','LatE','le'],['L10','M','m'],['L11','LatE','le'],['L12','M','m'],['L13','SWA','swa'],['L14','LatE','le'],
+          ['L15','M','m'],['L16','LatE','le'],['L17','M','m'],['L18','LatE','le'],['L19','M','m']
+        ]
+      },
+      {
+        stage:'s2',
+        title:'Stage 2 · Decoder Prelude (L20–L21 · 2L · 1× Pass)',
+        meta:'L20 유일한 O(T) CSA2-GQA [Full] + Local SWA(H₁₉) → L21 LatentMoE → 앵커 v₀',
+        cells:[['L20','CSA2*','csa'],['L21','LatE→v₀','le']]
+      },
+      {
+        stage:'s3',
+        title:'Stage 3 · Decoder Loop Core (L22–L35 · 14L × 2 Passes = 28L)',
+        meta:'Block A (L22–28 → v_{p,A}) + Block B (L29–35 → v_{p,B}) · 6× Mamba-2 계승 · 6× LatentMoE(SVD) · Rank-64 Cross-Loop Msg',
+        cells:[
+          ['L22','M','m'],['L23','LatE','le'],['L24','M','m'],['L25','LatE','le'],['L26','M','m'],['L27','CSA2','csa'],['L28','LatE','le'],
+          ['L29','M','m'],['L30','LatE','le'],['L31','M','m'],['L32','LatE','le'],['L33','M','m'],['L34','CSA2','csa'],['L35','LatE','le']
+        ]
+      },
+      {
+        stage:'s4',
+        title:'Stage 4 · Decoder Coda & Output (L36–L52 · 17L + Post-L52 Read)',
+        meta:'Block C (L36–44 · 4 LatE · L43 최종 오디오 그라운딩 → v_C) + Block D (L45–52 · 4 LatE → v_D) + Post-L52 Block AttnRes',
+        cells:[
+          ['L36','M','m'],['L37','LatE','le'],['L38','M','m'],['L39','LatE','le'],['L40','M','m'],['L41','LatE','le'],['L42','M','m'],['L43','CSA2','csa'],['L44','LatE','le'],
+          ['L45','M','m'],['L46','LatE','le'],['L47','M','m'],['L48','LatE','le'],['L49','M','m'],['L50','LatE','le'],['L51','M','m'],['L52','LatE','le'],
+          ['Post-L52','AttnRes q_out','read']
+        ]
+      }
+    ];
+    document.getElementById('layer-map').innerHTML = layerStages.map(st => `
+      <div class="layer-stage" data-stage="${st.stage}">
+        <div class="layer-stage-head"><strong>${esc(st.title)}</strong><span>${esc(st.meta)}</span></div>
+        <div class="layer-cells">${st.cells.map(([id, lbl, cls]) => `<div class="lcell lcell-${cls}"><b>${esc(id)}</b><span>${esc(lbl)}</span></div>`).join('')}</div>
+      </div>
+    `).join('');
+
+    // 4. Component Diff Table
+    const diffRows = [
+      {
+        stage:'s0', dim:'오디오 인코더 (Stage 0)', kind:'mod', badge:'변경',
+        old:'32L 오프라인 비인과 Transformer(<code>d=1280</code>, 고정 RoPE) + Diarization + CTC (~0.6B)',
+        cur:'32L <strong>Chunk-Causal</strong> Transformer(<code>480ms/160ms/800ms</code>) + <strong>Shift-Relative RoPE</strong> + Fixed Left-Context KV · <strong>Diarization/CTC 제거</strong>',
+        why:'다시간(45,000+ 프레임) 무제한 스트리밍 시 위치 드리프트 0, 전사 전용으로 불필요한 브랜치 제거.'
+      },
+      {
+        stage:'s0', dim:'스트리밍 프로토콜 & 제어 토큰', kind:'mod', badge:'변경',
+        old:'오프라인 <code>[ALL AUDIO] → [ALL TEXT]</code> 일괄 처리',
+        cur:'단일 스트림 <code>4k</code>-정렬 인터리브 CED · <strong>기존 ChatML 3토큰만 사용</strong>(<code>&lt;|im_start|&gt;</code>, <code>&lt;|im_end|&gt;</code>, <code>&lt;|endoftext|&gt;</code>) · <code>&lt;SILENCE&gt;</code> 롤백 없음',
+        why:'신규/미사용 토큰 ID 0개(Phase 1a–1c Emb/LM 100% Frozen), 4:1 슬롯 모달리티 혼합 0%, 순수 append-only로 SWA 링버퍼 충돌 제거.'
+      },
+      {
+        stage:'s1', dim:'52층 백본 분할 토폴로지', kind:'mod', badge:'변경',
+        old:'Decoder-Only: 모든 오디오 프레임과 텍스트가 <code>L01–L52</code> 52층 전체 통과',
+        cur:'<strong>CED Topology A</strong>: <code>L01–19</code> Causal Encoder / <code>L20–21</code> Prelude / <code>L22–35</code> Loop Core / <code>L36–52</code> Coda (오디오 프레임 L19 종료)',
+        why:'원시 오디오 깊이 36.5%(2.74× 절감, 480ms 상각 63.8%), 텍스트는 L01–19 통과로 사전학습 hidden 정렬 유지.'
+      },
+      {
+        stage:'s1', dim:'시퀀스 믹서 (23개 순환층)', kind:'keep', badge:'계승',
+        old:'23개 <code>Mamba-2</code> (<code>d_conv=4</code> 내장, L01–19 9층 + Core 6층 + Coda 8층)',
+        cur:'<strong>23/23 Mamba-2 100% 계승</strong> (Core 6층 × 2패스 = 12상태 포함 총 <strong>29개 고정 상태</strong> · RDA 미채택)',
+        why:'CED에서 오디오가 L19에서 종료되므로 Core RDA 교체 실익 대비 랜덤 초기화 비용이 과다. 단일 Mamba-2 커널 유지.'
+      },
+      {
+        stage:'s1', dim:'Stage 1 어텐션 (L06, L13)', kind:'mod', badge:'변경',
+        old:'Full Causal GQA (<code>32Q/2KV</code>) → 스트리밍 시 KV 메모리 <code>O(T)</code> 증가',
+        cur:'계승 <code>32Q/2KV</code> 가중치 유지 + <strong>Sliding Window <code>W=512</code></strong> 적용',
+        why:'다시간 연속 스트리밍에서 Stage 1 메모리를 엄격한 <code>O(1)</code>로 고정.'
+      },
+      {
+        stage:'s2', dim:'전역 Attention (L20, L27, L34, L43)', kind:'mod', badge:'변경',
+        old:'4개 층 독립 Dense Full GQA (<code>32Q/2KV NoPE</code>, 각 직전 층 입력 비압축)',
+        cur:'<strong>Per-Layer CSA2-GQA (옵션 B)</strong>: 4층 <code>W_Q, W_K, W_V, W_O</code> 100% 계승 + <code>4:1 H₁₉</code> 압축 + 공유 <code>d_idx=128</code> 인덱서 (<code>L20 Full</code> / <code>L27 Reindex P1·P2</code> / <code>L34 P1 Reindex·P2 Reuse</code> / <code>L43 Reindex</code>)',
+        why:'사전학습 어텐션 가중치 100% 보존 + Pass 2 Global KV/L34 Top-K 재사용 + 1시간 연속 Global KV <strong>~22 MiB</strong>(NVFP4).'
+      },
+      {
+        stage:'s2', dim:'로컬 Attention (L20, L27, L34, L43)', kind:'add', badge:'신규',
+        old:'별도 로컬 경로 없음',
+        cur:'<strong>Local SWA (<code>W=256</code>, <code>GQA 32Q/2KV</code>, <code>ALiBi</code>)</strong>: <code>L20</code>은 비압축 <code>H₁₉</code>(오디오+텍스트), <code>L27/34/43</code>은 디코더 <code>[audio-end &lt;|im_end|&gt; + text]</code> 패스별 갱신',
+        why:'4:1 전역 압축의 최근 경계 정밀도를 보완하면서 기존 2KV 구조로 4KV 대비 로컬 캐시 1/2 절감.'
+      },
+      {
+        stage:'s3', dim:'디코더 반복 계산 (Loop Core)', kind:'add', badge:'신규',
+        old:'1-Pass 단일 실행 (전체 52L · 디코더 33L)',
+        cur:'<strong>2-Pass Message Loop</strong> (<code>L22–L35</code> 7L+7L × 2) + 전 Core 층 <strong>Rank-64 Zero-Init</strong> Cross-Loop 컨트롤러 (Pass 2는 <code>v₀</code> 재시작)',
+        why:'가중치 VRAM +1–2%만으로 텍스트 깊이 52→<strong>66L(1.27×)</strong>, 디코더 33→<strong>47L(1.42×)</strong> 확장.'
+      },
+      {
+        stage:'s3', dim:'잔차 연결 & 깊이 결합', kind:'add', badge:'신규',
+        old:'표준 누적 잔차 연결 (<code>Add + Pre-RMSNorm</code>)',
+        cur:'<strong>Block AttnRes (<code>L23–L52</code> + <code>Post-L52</code>)</strong>: 블록 델타(<code>v_{p,A}, v_{p,B}, v_C, v_D</code>) + <code>v₀</code>, <strong>Key-only RMSNorm</strong>, 블록 첫 층(<code>L22/29/36/45</code>) 빈 <code>partial_b</code> 제외, 피크 5벡터',
+        why:'상대 블록 노름 비율을 보존해 Phase 1c Step-0(<code>q_l=0</code>)에서 사전학습 잔차 방향과 일치.'
+      },
+      {
+        stage:'s3', dim:'MoE & FFN 활성화 (23개 MoE 층)', kind:'mod', badge:'변경',
+        old:'23개 표준 <code>relu2</code> MoE (<code>d=2688</code>, 128 routed <code>top-6</code> + 1 Shared · ~34.0B)',
+        cur:'<strong>Full-LatentMoE (23/23층 전체)</strong>: <code>L01–L52</code> 모든 MoE를 <code>l=672</code> Rank-672 SVD 변환 + 1 Shared 유지 (<code>relu2 top-6</code> 계승 · <strong>~11.9B</strong>)',
+        why:'2-행렬 <code>relu2</code> 직접 SVD warm-start로 총 파라미터 −65%, 66L 텍스트 활성 <strong>~3.3B</strong>(기존 52L 3.7B보다 경량), Mixed NVFP4 <strong>~9.1 GB</strong>(단일 12–16 GB GPU).'
+      },
+      {
+        stage:'s4', dim:'출력 헤드 & Speculative Decoding', kind:'del', badge:'제거',
+        old:'Untied 40개 언어 LM Head (~0.35B) + <strong>MTP 헤드</strong>',
+        cur:'<strong>Untied 40개 언어 LM Head 100% 계승</strong> (~0.35B) · <strong>MTP 완전 제거</strong>',
+        why:'스트리밍 ASR은 청크당 출력 토큰이 짧아 MTP 효용 대비 학습·서빙 복잡도만 증가하므로 제외.'
+      },
+      {
+        stage:'s4', dim:'CPT 학습 로드맵 & Optimizer', kind:'add', badge:'신규',
+        old:'오프라인 전층 학습 기준 (Non-CED 2-Pass 시 8× H100+ 필요)',
+        cur:'<strong>CED-First 3단계 (1a→1b→1c) + Ph.2 Masked KL + Ph.3 Mixed NVFP4 QAD</strong> · 전 단계 <strong>FP32-Master Muon</strong> · <strong>2× B200 (180 GB)</strong> 2-way FSDP',
+        why:'Phase 1b에서 Full-LatentMoE(~11.9B)로 축소되어 Phase 2–3까지 BF16-SR 없이 FP32-Master Muon 수용(~92–151 GB/GPU), L19·L35·L44 3점 정렬로 SVD 오차 복원.'
+      }
+    ];
+
+    document.getElementById('diff-tbody').innerHTML = diffRows.map(r => `
+      <tr data-stage="${r.stage}">
+        <td class="col-dim">${esc(r.dim)}</td>
+        <td class="col-status"><span class="pill pill-${r.kind}">${esc(r.badge)}</span></td>
+        <td class="col-old">${r.old}</td>
+        <td class="col-new">${r.cur}</td>
+        <td class="col-why">${r.why}</td>
+      </tr>
+    `).join('');
+
+    // Synchronized visual stage highlight on hover (left SVG <-> right SVG <-> layer map <-> diff rows)
+    const setHighlight = stage => {
+      document.querySelectorAll('[data-stage]').forEach(el => {
+        const match = stage && el.dataset.stage === stage;
+        el.classList.toggle('is-hovered', Boolean(match));
+        if (el.tagName === 'TR') el.classList.toggle('is-highlighted', Boolean(match));
+      });
+    };
+    document.querySelectorAll('.stage-group, .layer-stage, #diff-tbody tr').forEach(el => {
+      el.addEventListener('mouseenter', () => setHighlight(el.dataset.stage));
+      el.addEventListener('mouseleave', () => setHighlight(null));
+    });
+  })();
+  </script>
+</body>
+</html>
